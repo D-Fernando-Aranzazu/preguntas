@@ -92,6 +92,14 @@ export function guardar(cambios, quitarAjustes = []) {
   });
 }
 
+/** Lee solo algunos ajustes, como objeto { clave: valor }. */
+export function leerAjustes(claves) {
+  return transaccion(['ajustes'], 'readonly', (almacen) => {
+    const lecturas = claves.map((c) => almacen('ajustes').get(c));
+    return () => Object.fromEntries(claves.map((c, i) => [c, lecturas[i].result?.valor]));
+  });
+}
+
 export function guardarAjuste(clave, valor) {
   return guardar({ ajustes: [{ clave, valor }] });
 }

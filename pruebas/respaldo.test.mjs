@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { crearRespaldo, leerRespaldo, combinar } from '../js/respaldo.js';
+import { crearRespaldo, huella, leerRespaldo, combinar, soloEnLaCopia } from '../js/respaldo.js';
+import { resumir } from '../js/resumen.js';
+import { indexar } from '../js/cola.js';
 
 const pregunta = (id, mas = {}) => ({ id, texto: `¿${id}?`, temaId: 'redes', padreId: null, correcta: '', fuente: '', origen: '', creada: 10, modificada: 10, borrada: null, ...mas });
 const intento = (id, mas = {}) => ({ id, preguntaId: 'a', sesionId: 's', fecha: 20, texto: 'x', trabas: [{ n: 1, nota: 'aquí' }], audios: [{ id: 'v1', segundos: 9 }], calificacion: 3, modificada: 20, ...mas });
@@ -77,4 +79,38 @@ test('una grabación dañada o que no es audio se omite', () => {
   const { datos: r, omitidos } = viaje(datos({ audios: [{ id: 'x', tipo: 'text/html', datos: 'QUJD' }, { id: 'y', tipo: 'audio/webm', datos: '<b>' }] }));
   assert.equal(omitidos, 2);
   assert.deepEqual(r.audios, []);
+});
+
+test('la carpeta elegida y su estado son de este aparato: nunca salen en la copia', () => {
+  const r = crearRespaldo(datos({ ajustes: [{ clave: 'carpeta', valor: {} }, { clave: 'copiaEnCarpeta', valor: {} }, { clave: 'letra', valor: 'grande' }] }));
+  assert.deepEqual(r.datos.ajustes.map((a) => a.clave), ['letra']);
+});
+
+test('huella: cambia al agregar, editar o borrar, y no por mirar', () => {
+  const base = huella(datos());
+  assert.equal(huella(datos()), base);
+  assert.notEqual(huella(datos({ intentos: [intento('i1'), intento('i2')] })), base);
+  assert.notEqual(huella(datos({ preguntas: [pregunta('a', { borrada: 50, modificada: 50 })] })), base);
+});
+
+test('soloEnLaCopia: detecta lo que se perdería al escribir encima', () => {
+  const copia = datos({ preguntas: [pregunta('a'), pregunta('b')] });
+  assert.equal(soloEnLaCopia(copia, datos()), 1);
+  assert.equal(soloEnLaCopia(copia, datos({ preguntas: [], intentos: [], sesiones: [] })), 4);
+  assert.equal(soloEnLaCopia(datos(), copia), 0);
+  // Borrar aquí no es motivo de alarma: el registro sigue, solo marcado.
+  assert.equal(soloEnLaCopia(datos(), datos({ preguntas: [pregunta('a', { borrada: 9 })] })), 0);
+});
+
+test('el resumen se entiende sin la aplicación y al importar se ignora', () => {
+  const d = datos();
+  const r = resumir(indexar(d));
+  assert.equal(r.preguntas[0].tema, 'Redes');
+  assert.equal(r.preguntas[0].nivel, 'Tomando forma');
+  assert.match(r.preguntas[0].vuelve, /^\d{4}-\d\d-\d\d$/);
+  assert.deepEqual(r.preguntas[0].explicaciones[0].meTrabe, ['aquí']);
+  assert.equal(r.dondeQuede, 'allí');
+  const { datos: leidos } = leerRespaldo(JSON.stringify({ ...crearRespaldo(d), resumen: r }));
+  assert.equal(leidos.preguntas.length, 1);
+  assert.equal(leidos.resumen, undefined);
 });

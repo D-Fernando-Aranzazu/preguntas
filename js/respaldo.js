@@ -4,7 +4,7 @@
 export const VERSION_RESPALDO = 2;
 export const DIAS_ENTRE_RESPALDOS = 7;
 // Ajustes propios de cada aparato: no viajan en el respaldo.
-const AJUSTES_LOCALES = ['ultimoRespaldo', 'nueva'];
+export const AJUSTES_LOCALES = ['ultimoRespaldo', 'nueva', 'carpeta', 'copiaEnCarpeta'];
 
 export function crearRespaldo(datos, ahora = Date.now()) {
   return {
@@ -16,8 +16,8 @@ export function crearRespaldo(datos, ahora = Date.now()) {
       intentos: datos.intentos,
       sesiones: datos.sesiones,
       temas: datos.temas,
-      audios: datos.audios ?? [],
       ajustes: datos.ajustes.filter((a) => !AJUSTES_LOCALES.includes(a.clave)),
+      audios: datos.audios ?? [], // al final: es lo único que no se puede leer a simple vista
     },
   };
 }
@@ -175,4 +175,22 @@ export function combinar(actual, nuevo) {
     audios: unir(actual.audios ?? [], nuevo.audios ?? []),
     ajustes: [...ajustes.values()],
   };
+}
+
+/** Cambia cuando cambia algo que valga la pena copiar. Así no se reescribe lo mismo. */
+export function huella(datos) {
+  return ['preguntas', 'intentos', 'sesiones', 'temas']
+    .map((a) => `${datos[a].length}-${datos[a].reduce((m, r) => Math.max(m, r.modificada ?? 0), 0)}`).join('/');
+}
+
+/**
+ * Cuántas preguntas, explicaciones y cierres tiene la copia que aquí no existen.
+ * Si hay alguno, escribir encima los perdería. Los borrados no cuentan como
+ * ausentes, porque borrar solo marca el registro.
+ */
+export function soloEnLaCopia(copia, datos) {
+  return ['preguntas', 'intentos', 'sesiones'].reduce((suma, a) => {
+    const aqui = new Set(datos[a].map((r) => r.id));
+    return suma + copia[a].filter((r) => !aqui.has(r.id)).length;
+  }, 0);
 }
