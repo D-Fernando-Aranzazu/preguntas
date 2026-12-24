@@ -1,0 +1,194 @@
+// Respaldo, temas, apariencia y recordatorio.
+
+import { h, avisar, confirmar, descargar } from '../dom.js';
+import { guardar, guardarAjuste, leerTodo, leerCopiaDeSeguridad, nuevoId, reemplazarTodo } from '../bd.js';
+import { crearRespaldo, leerRespaldo, combinar } from '../respaldo.js';
+import { dia, fechaLarga, relativo, diasEntre } from '../fechas.js';
+import { eventoDiario } from '../calendario.js';
+import { instalar, mostrar, sePuedeInstalar } from '../app.js';
+import { plural } from './comunes.js';
+
+export async function guardarCopia() {
+  const datos = await leerTodo();
+  descargar(`preguntas-${dia()}.json`, JSON.stringify(crearRespaldo(datos), null, 1), 'application/json');
+  await guardarAjuste('ultimoRespaldo', Date.now());
+  await mostrar();
+  avisar('Copia descargada. Súbela a tu nube o pásala al otro aparato.');
+}
+
+async function importar(archivo) {
+  let leido;
+  try {
+    leido = leerRespaldo(await archivo.text());
+  } catch (error) {
+    avisar(error.message);
+    return;
+  }
+  const { datos, omitidos, exportado } = leido;
+  const fecha = Number.isNaN(Date.parse(exportado)) ? 'fecha desconocida' : fechaLarga(dia(Date.parse(exportado)));
+  const vivas = datos.preguntas.filter((p) => !p.borrada).length;
+  const modo = await confirmar('Importar copia',
+    `Es del ${fecha}: ${plural(vivas, 'pregunta', 'preguntas')} y ${plural(datos.intentos.length, 'explicación', 'explicaciones')}.`
+    + (omitidos ? ` ${plural(omitidos, 'registro dañado se omitirá', 'registros dañados se omitirán')}.` : '')
+    + ' Combinar suma lo que falte sin duplicar. Reemplazar deja solo lo del archivo.',
+    [['Combinar con lo que tengo', 'combinar', 'principal'], ['Reemplazar todo', 'reemplazar']]);
+  if (!modo) return;
+  const actual = await leerTodo();
+  if (modo === 'reemplazar') {
+    // Lo propio de este aparato (última copia) se conserva.
+    datos.ajustes.push(...actual.ajustes.filter((a) => a.clave === 'ultimoRespaldo'));
+  }
+  await reemplazarTodo(modo === 'combinar' ? combinar(actual, datos) : datos, actual);
+  await refrescarTema();
+  await mostrar();
+  avisar(modo === 'combinar' ? 'Copia combinada.' : 'Datos reemplazados.', 'Deshacer', deshacerImportacion);
+}
+
+async function deshacerImportacion() {
+  const copia = await leerCopiaDeSeguridad();
+  if (!copia) return;
+  await reemplazarTodo(copia.datos, null);
+  await refrescarTema();
+  await mostrar();
+  avisar('Importación deshecha. Todo está como antes.');
+}
+
+async function refrescarTema() {
+  const mapa = new Map((await leerTodo()).ajustes.map((a) => [a.clave, a.valor]));
+  window.aplicarTema(mapa.get('apariencia') ?? 'oscuro', mapa.get('letra') ?? 'normal');
+}
+
+export async function ajustes(ctx) {
+  const previa = await leerCopiaDeSeguridad();
+  const protegido = await navigator.storage?.persisted?.().catch(() => false);
+  return h('div.pila.amplia',
+    h('h1', 'Ajustes'),
+    respaldo(ctx, previa, protegido),
+    momento(ctx),
+    temas(ctx),
+    apariencia(ctx),
+    sePuedeInstalar() && h('section.ajuste.pila', h('h2', 'Instalar'),
+      h('p', 'Queda como una aplicación más y abre sin internet.'),
+      h('button.secundario', { type: 'button', onclick: instalar }, 'Instalar en este aparato')),
+    acerca());
+}
+
+function respaldo(ctx, previa, protegido) {
+  const ultimo = ctx.ajuste('ultimoRespaldo');
+  const archivo = h('input', { type: 'file', accept: '.json,application/json', hidden: true, 'aria-label': 'Archivo de copia' });
+  archivo.onchange = async () => { const [f] = archivo.files; archivo.value = ''; if (f) await importar(f); };
+  return h('section.pila',
+    h('h2', 'Copia de seguridad'),
+    h('p', 'Tus preguntas viven solo en este aparato. La copia es un archivo con todo.'),
+    h('p.nota', ultimo ? `Última copia: ${relativo(dia(ultimo), ctx.hoy)}.` : 'Aún no has guardado ninguna copia.'),
+    h('button.principal', { type: 'button', onclick: guardarCopia }, 'Guardar copia'),
+    h('button.secundario', { type: 'button', onclick: () => archivo.click() }, 'Importar copia'), archivo,
+    previa && diasEntre(dia(previa.fecha), ctx.hoy) < 30 && h('button.texto', {
+      type: 'button',
+      onclick: async () => {
+        const si = await confirmar('Deshacer la última importación', 'Vuelves a como estaba todo antes de importar. Lo que hayas escrito después se pierde.', [['Deshacer importación', true, 'principal']]);
+        if (si) await deshacerImportacion();
+      },
+    }, `Deshacer la importación de ${relativo(dia(previa.fecha), ctx.hoy)}`),
+    protegido === false && h('div.pila.junta',
+      h('p.nota', 'El navegador podría borrar los datos si se queda sin espacio.'),
+      h('button.texto', {
+        type: 'button',
+        onclick: async () => {
+          const ok = await navigator.storage.persist();
+          await mostrar();
+          avisar(ok ? 'Listo: el navegador no borrará tus datos por su cuenta.' : 'El navegador no lo concedió todavía. Suele hacerlo cuando instalas la aplicación.');
+        },
+      }, 'Pedir que no los borre')));
+}
+
+/** Plan "cuando pase X, haré Y": ata el hábito a algo que ya ocurre en el día. */
+function momento(ctx) {
+  const m = { cuando: '', hora: '20:00', ...ctx.ajuste('momento', {}) };
+  const cuando = h('input', { type: 'text', id: 'cuando', value: m.cuando, maxlength: 100, placeholder: 'termino el turno y me siento', autocomplete: 'off' });
+  const hora = h('input', { type: 'time', id: 'hora', value: m.hora });
+  const guardarMomento = () => guardarAjuste('momento', { cuando: cuando.value.trim(), hora: hora.value || '20:00' });
+  cuando.onchange = guardarMomento;
+  hora.onchange = guardarMomento;
+  return h('section.ajuste.pila',
+    h('h2', 'Mi momento'),
+    h('p', 'Esta aplicación no manda notificaciones. Ayuda más atarla a algo que ya haces cada día.'),
+    h('div.campo', h('label', { for: 'cuando' }, 'Cuando…'), cuando),
+    h('p.nota', '…abro Preguntas diez minutos.'),
+    h('div.campo', h('label', { for: 'hora' }, 'Más o menos a las'), hora),
+    h('button.secundario', {
+      type: 'button',
+      onclick: async () => {
+        await guardarMomento();
+        descargar('preguntas-mi-momento.ics', eventoDiario({
+          cuando: cuando.value.trim(), hora: hora.value || '20:00', dia: ctx.hoy, id: 'mi-momento@preguntas',
+        }), 'text/calendar');
+        avisar('Abre el archivo descargado para añadirlo a tu calendario.');
+      },
+    }, 'Llevarlo a mi calendario'));
+}
+
+function temas(ctx) {
+  const usados = (id) => [...ctx.ix.vivas.values()].filter((p) => p.temaId === id).length;
+  const nuevo = h('input', { type: 'text', maxlength: 40, placeholder: 'Tema nuevo', 'aria-label': 'Tema nuevo', autocomplete: 'off' });
+  const guardarTema = async (t) => { await guardar({ temas: [{ ...t, modificada: Date.now() }] }); };
+  return h('section.ajuste.pila',
+    h('h2', 'Temas'),
+    h('ul.pila', ctx.ix.temas.map((t) => {
+      const campo = h('input', { type: 'text', value: t.nombre, maxlength: 40, 'aria-label': `Nombre del tema ${t.nombre}` });
+      campo.onchange = async () => {
+        const nombre = campo.value.trim();
+        if (!nombre) { campo.value = t.nombre; return; }
+        t.nombre = nombre;
+        await guardarTema(t);
+        avisar('Tema guardado.');
+      };
+      return h('li.tema', campo, h('button.texto', {
+        type: 'button', 'aria-label': `Quitar el tema ${t.nombre}`,
+        onclick: async () => {
+          const n = usados(t.id);
+          await guardarTema({ ...t, borrada: Date.now() });
+          await mostrar();
+          avisar(n ? `Tema quitado. ${plural(n, 'pregunta quedó', 'preguntas quedaron')} sin tema.` : 'Tema quitado.', 'Deshacer', async () => { await guardarTema(t); await mostrar(); });
+        },
+      }, 'Quitar'));
+    })),
+    h('form.tema', {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        const nombre = nuevo.value.trim();
+        if (!nombre) return;
+        await guardarTema({ id: nuevoId(), nombre, orden: ctx.datos.temas.length, borrada: null });
+        await mostrar();
+      },
+    }, nuevo, h('button.secundario', { type: 'submit' }, 'Añadir')));
+}
+
+function apariencia(ctx) {
+  const valores = { apariencia: ctx.ajuste('apariencia', 'oscuro'), letra: ctx.ajuste('letra', 'normal') };
+  const grupo = (clave, titulo, opciones) => h('div.campo', h('span.rotulo', titulo),
+    h('div.fichas', { role: 'radiogroup', 'aria-label': titulo }, opciones.map(([valor, nombre]) => h('label.ficha',
+      h('input', {
+        type: 'radio', name: clave, checked: valores[clave] === valor,
+        onchange: async () => {
+          valores[clave] = valor;
+          window.aplicarTema(valores.apariencia, valores.letra);
+          await guardarAjuste(clave, valor);
+        },
+      }), nombre))));
+  const palabras = h('input', { type: 'checkbox', checked: ctx.ajuste('palabras', true) });
+  palabras.onchange = () => guardarAjuste('palabras', palabras.checked);
+  return h('section.ajuste.pila',
+    h('h2', 'Apariencia'),
+    grupo('apariencia', 'Color', [['oscuro', 'Oscuro'], ['claro', 'Claro'], ['sistema', 'Como el aparato']]),
+    grupo('letra', 'Tamaño de letra', [['normal', 'Grande'], ['grande', 'Más grande'], ['enorme', 'Enorme']]),
+    h('label.casilla', palabras, h('span', 'Mostrar el origen de una palabra al cerrar cada sesión')));
+}
+
+function acerca() {
+  return h('section.ajuste.pila',
+    h('h2', 'Cómo decide qué toca'),
+    h('p', 'Según tu calificación, cada pregunta vuelve en 1, 3, 7, 16 o 35 días. Si te ausentas y al volver aún la sabes, ese tiempo cuenta a tu favor.'),
+    h('p', '«Tengo 10 minutos» sirve la pregunta que dejaste. Si hoy ya respondiste una nueva, sirve un repaso.'),
+    h('p.nota', 'Sin cuentas, sin rastreadores y sin conexión a ningún servidor.'));
+}
