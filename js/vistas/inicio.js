@@ -5,7 +5,9 @@ import { pendiente, elegirParaDiez, vencidas, camino } from '../cola.js';
 import { diasEntre, dia } from '../fechas.js';
 import { dominio } from '../repaso.js';
 import { DIAS_ENTRE_RESPALDOS } from '../respaldo.js';
-import { empezar } from '../sesion.js';
+import { empezar, hayRespuesta } from '../sesion.js';
+import { paisaje } from '../paisaje.js';
+import { indexar } from '../cola.js';
 import { irSinHistorial, ir } from '../app.js';
 import { formulario } from './formulario.js';
 import { guardarCopia } from './ajustes.js';
@@ -29,7 +31,7 @@ export function inicio(ctx) {
         ? h('button.retomar', { type: 'button', onclick: () => ir('retomar') },
           h('span.rotulo', 'Retomar'),
           h('span.tuya', ix.vivas.get(id).texto),
-          sesion?.texto.trim()
+          sesion && hayRespuesta(sesion)
             ? h('span.quede', h('span', 'Dejaste la respuesta a medias. Está guardada.'))
             : ultima?.dondeQuede && ultima.siguienteId === id && h('span.quede', h('span', 'Quedaste en: '), ultima.dondeQuede))
         : h('div.pila', h('h1', 'No dejaste nada abierto'),
@@ -77,12 +79,27 @@ function tronco(ix, id) {
 }
 
 function bienvenida(ctx) {
-  return h('div.pila.amplia',
+  const muestra = paisaje(arbolDeEjemplo(), { clase: '.bajo' });
+  const vista = h('div.pila.amplia',
+    h('figure', muestra.el, h('figcaption.nota', 'Un árbol de ejemplo. El tuyo crece con cada pregunta y echa hojas con cada una que domines.')),
     h('div.pila.junta',
       h('h1', '¿Qué te has preguntado últimamente?'),
       h('p.tenue', 'Todo empieza con una pregunta tuya. Una sola basta para hoy.')),
     formulario(ctx, { primera: true }),
     h('p.nota', '«Preguntar» viene del latín percontari: interrogar, averiguar. Quizá, no es seguro, de contus, la pértiga con que se sondeaba la profundidad del agua.'));
+  vista.alMostrar = () => muestra.animar(-1, 6000);
+  return vista;
+}
+
+/** Datos inventados solo para el dibujo de bienvenida; no se guardan. */
+function arbolDeEjemplo() {
+  const padres = [null, 0, 1, 1, 2, 4, 2, 5, 7, 5, 3, 8, 11, 8, 10, 12, 9, 12, 15, 13, 6, 18, 17];
+  const DIA = 86400000;
+  const preguntas = padres.map((p, i) => ({ id: `ejemplo${i}`, texto: '', padreId: p === null ? null : `ejemplo${p}`, creada: (i + 1) * 3 * DIA }));
+  const intentos = preguntas.slice(0, -2).flatMap((p, i) => Array.from({ length: Math.max(1, 5 - Math.floor(i / 4)) }, (_, k) => ({
+    id: `${i}-${k}`, preguntaId: p.id, fecha: p.creada + (k * (k + 9) + 1) * DIA, calificacion: (i + k) % 4 === 3 ? 2 : 4,
+  })));
+  return indexar({ preguntas, intentos });
 }
 
 function recordatorioDeCopia(ctx) {
