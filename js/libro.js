@@ -1,9 +1,10 @@
-// El cuaderno: lo que has explicado, puesto en orden de lectura. Cada raíz del árbol
+// El libro: lo que has explicado, puesto en orden de lectura. Cada raíz del árbol
 // es un capítulo y las preguntas que salieron de ella van detrás.
 
 import { fechaLarga, dia } from './fechas.js';
+import { PORQUE, niveles } from './porques.js';
 
-export function armarCuaderno(ix) {
+export function armarLibro(ix) {
   const raices = [...ix.vivas.values()].filter((p) => !ix.padreDe.get(p.id)).sort((a, b) => a.creada - b.creada);
   return raices.map((raiz) => {
     const entradas = [];
@@ -25,12 +26,14 @@ export const sinMarcas = (texto) => texto.replace(/ ?\[¿\d+\?\] ?/g, ' ').repla
 export function aMarkdown(capitulos, nombreTema, hoy) {
   const linea = (t) => t.replace(/\s+/g, ' ').trim();
   const cita = (t) => t.trim().split('\n').map((l) => `> ${l}`).join('\n');
-  const partes = ['# Mi cuaderno de preguntas', '', `Hasta el ${fechaLarga(hoy, hoy)}.`, ''];
+  const partes = ['# Mi libro de preguntas', '', `Hasta el ${fechaLarga(hoy, hoy)}.`, ''];
   for (const { raiz, entradas } of capitulos) {
     partes.push(`## ${linea(raiz.texto)}`, '', `Tema: ${nombreTema(raiz.temaId)}`, '');
     for (const { p, intento } of entradas) {
       if (p !== raiz) partes.push(`### ${linea(p.texto)}`, '');
-      partes.push(sinMarcas(intento.texto) || '(Explicada en voz.)', '');
+      const [respuesta, ...porques] = niveles(sinMarcas(intento.texto));
+      partes.push(respuesta || '(Explicada en voz.)', '');
+      for (const q of porques.filter(Boolean)) partes.push(`*${PORQUE}*`, '', q, '');
       if (p.correcta) partes.push('**Respuesta correcta**', '', cita(p.correcta), '');
       if (p.origen) partes.push(`**De dónde viene:** ${linea(p.origen)}`, '');
       if (p.fuente) partes.push(`**Fuente:** ${linea(p.fuente)}`, '');

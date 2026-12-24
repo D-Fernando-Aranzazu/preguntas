@@ -4,7 +4,7 @@ import { indexar } from '../js/cola.js';
 import { enTerrazas, plantar } from '../js/ramas.js';
 import { faltantes, palabrasClave } from '../js/comparar.js';
 import { retoPara } from '../js/retos.js';
-import { armarCuaderno, aMarkdown } from '../js/cuaderno.js';
+import { armarLibro, aMarkdown } from '../js/libro.js';
 
 const p = (id, padreId, creada, mas) => ({ id, texto: `¿${id}?`, padreId, creada, temaId: null, correcta: '', origen: '', fuente: '', borrada: null, ...mas });
 const i = (preguntaId, fecha, texto) => ({ id: preguntaId + fecha, preguntaId, fecha, texto, calificacion: 3, trabas: [] });
@@ -78,17 +78,19 @@ test('los retos cambian en cada repaso y no aparecen la primera vez', () => {
   assert.equal(retoPara(7), retoPara(1));
 });
 
-test('cuaderno: capítulos por raíz, última explicación con contenido, y Markdown limpio', () => {
+test('libro: capítulos por raíz, última explicación con contenido, y Markdown limpio', () => {
   const ix = indexar({
     preguntas: [p('a', null, 1, { correcta: 'uno\ndos' }), p('b', 'a', 2), p('sola', null, 3)],
-    intentos: [i('a', 1e12, 'buena [¿1?] , sí'), i('a', 1e12 + 9e8, ''), i('b', 1e12, 'hija')],
+    intentos: [i('a', 1e12, 'buena [¿1?] , sí'), i('a', 1e12 + 9e8, ''), i('b', 1e12, 'hija\n\n¿Y por qué?\nPorque sí.\n\n¿Y por qué?\n')],
   });
-  const c = armarCuaderno(ix);
+  const c = armarLibro(ix);
   assert.equal(c.length, 1);
-  assert.deepEqual(c[0].entradas.map((e) => e.intento.texto), ['buena [¿1?] , sí', 'hija']);
+  assert.deepEqual(c[0].entradas.map((e) => e.intento.texto), ['buena [¿1?] , sí', 'hija\n\n¿Y por qué?\nPorque sí.\n\n¿Y por qué?\n']);
   const md = aMarkdown(c, () => 'Redes', '2026-01-01');
   assert.match(md, /^## ¿a\?$/m);
   assert.match(md, /^buena, sí$/m);
   assert.match(md, /> uno\n> dos/);
   assert.match(md, /^### ¿b\?$/m);
+  assert.match(md, /^\*¿Y por qué\?\*\n\nPorque sí\.$/m);
+  assert.equal(md.match(/¿Y por qué\?/g).length, 1, 'el porqué sin responder no se imprime');
 });
