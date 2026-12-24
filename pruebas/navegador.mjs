@@ -40,6 +40,15 @@ const ve = (p, texto) => p.getByText(texto).first().waitFor();
 // Se compara con el ancho del aparato: innerWidth crece junto con el desborde y no lo delata.
 const sinDesborde = async (p) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth) <= p.viewportSize().width, 'hay desplazamiento horizontal');
 
+/** Abre filas de Ajustes, que vienen plegadas. */
+async function abrir(p, ...titulos) {
+  for (const titulo of titulos) {
+    const fila = p.locator('details.ajuste', { hasText: titulo }).first();
+    await fila.waitFor();
+    if (!await fila.evaluate((d) => d.open)) await fila.locator('summary').click();
+  }
+}
+
 /** Repite una comprobación asíncrona hasta que se cumpla (waitForFunction no espera promesas). */
 async function hasta(p, comprobar) {
   for (let i = 0; i < 40; i++) {
@@ -82,11 +91,11 @@ await paso('responder de memoria y marcar dónde me trabé', async () => {
 });
 
 await paso('explicar en voz alta: graba, guarda y se puede oír', async () => {
-  await boton(p, 'Decirlo en voz alta').click();
-  await boton(p, /^Grabando 0:0/).waitFor();
+  await p.getByRole('button', { name: 'Hablar', exact: true }).click();
+  await boton(p, /^Terminar 0:0/).waitFor();
   await p.waitForTimeout(1500);
   await foto(p, '02b-voz');
-  await boton(p, /^Grabando/).click();
+  await boton(p, /^Terminar/).click();
   await boton(p, /^Escuchar 0:0\d/).click();
   await boton(p, /^Parar/).first().waitFor();
 });
@@ -99,6 +108,18 @@ await paso('cerrar la app a mitad no pierde lo escrito', async () => {
   await ve(p, 'Dejaste la respuesta a medias');
   await p.getByRole('button', { name: /^Retomar/ }).click();
   assert.match(await p.getByLabel('Explícalo como si').inputValue(), /y ya\.$/);
+});
+
+await paso('un autoguardado tardío no pisa la sesión nueva ni revive una cerrada', async () => {
+  const r = await p.evaluate(async () => {
+    const { persistir } = await import('./js/sesion.js');
+    const { leerAjustes } = await import('./js/bd.js');
+    const { sesionActiva: s } = await leerAjustes(['sesionActiva']);
+    const vieja = await persistir({ ...s, preguntaId: 'otra', texto: 'pisado' });
+    const actual = await persistir(s);
+    return [vieja, actual, (await leerAjustes(['sesionActiva'])).sesionActiva.texto === s.texto];
+  });
+  assert.deepEqual(r, [false, true, true]);
 });
 
 await paso('revisar y calificar; cada botón dice cuándo vuelve', async () => {
@@ -133,7 +154,8 @@ await paso('el cierre es obligatorio, incluso al recargar', async () => {
 
 await paso('la siguiente pregunta queda primera al abrir', async () => {
   await p.goto(BASE);
-  await p.getByRole('button', { name: /Retomar.*¿Por qué no pide una prueba\?.*Quedaste en/s }).waitFor();
+  await p.getByRole('button', { name: /Retomar.*¿Por qué no pide una prueba\?/s }).waitFor();
+  await ve(p, 'Quedaste en');
   await ve(p, 'Sin repasos hoy');
 });
 
@@ -143,7 +165,7 @@ await paso('a los 9 días: saludo sin culpa, y 10 minutos sirve primero la pendi
   await ve(p, 'Pasaron 9 días y no perdiste nada');
   assert.equal(await p.locator('.inicio circle.sigue').evaluate((c) => getComputedStyle(c).fill), 'none', 'la yema del inicio va vacía');
   await ve(p, '1 repaso hoy');
-  await ve(p, 'Llevas 9 días sin guardar una copia');
+  await ve(p, 'Llevas 9 días sin copia');
   await foto(p, '06-inicio');
   await sinDesborde(p);
   await boton(p, 'Tengo 10 minutos').click();
@@ -234,22 +256,28 @@ await paso('árbol: ofrece la siguiente, se toca, se filtra, se busca y se ve cr
   await ve(p, /^2 de marzo.*: 1 pregunta$/);
   await boton(p, 'Ver crecer').click();
   await p.waitForFunction(() => document.querySelector('.crecer p').textContent === 'Así está hoy');
+  await boton(p, 'Buscar').click();
   await p.getByPlaceholder('Buscar').fill('salon');
   await ve(p, 'Leer la que coincide');
   await p.locator('.lista li').first().waitFor();
   assert.equal(await p.locator('.lista li').count(), 1, 'busca también dentro de las explicaciones');
 });
 
-await paso('el cuaderno reúne mis explicaciones y se descarga en Markdown', async () => {
-  await p.goto(`${BASE}#/cuaderno`);
+await paso('el libro reúne mis explicaciones, asoma lo que toca hoy y se descarga en Markdown', async () => {
+  await p.goto(`${BASE}#/libro`);
   await ve(p, /explicaciones en 1 capítulo/);
-  await foto(p, '09c-cuaderno');
+  await foto(p, '09c-libro');
+  const asomos = await p.locator('.asomo').count();
+  assert.ok(asomos > 0);
+  await boton(p, /^Leer completa/).first().click();
+  assert.equal(await p.locator('.asomo').count(), asomos - 1);
   await sinDesborde(p);
-  const [md] = await Promise.all([p.waitForEvent('download'), boton(p, 'Descargar para Obsidian').click()]);
+  const [md] = await Promise.all([p.waitForEvent('download'), boton(p, 'Llevar a Obsidian').click()]);
   const texto = readFileSync(await md.path(), 'utf8');
   assert.match(texto, /## ¿Por qué ARP le cree a cualquiera\?/);
   assert.doesNotMatch(texto, /\[¿1\?\]/);
   await p.goto(`${BASE}#/arbol`);
+  await boton(p, 'Buscar').click();
   await p.getByPlaceholder('Buscar').fill('salon');
 });
 
@@ -263,6 +291,7 @@ await paso('borrar se puede deshacer', async () => {
 
 await paso('exportar la copia', async () => {
   await p.goto(`${BASE}#/ajustes`);
+  await abrir(p, 'Copia de seguridad', 'Mi momento');
   const [descarga] = await Promise.all([p.waitForEvent('download'), boton(p, 'Guardar copia').click()]);
   assert.equal(descarga.suggestedFilename(), 'preguntas-2026-03-19.json');
   copia = await descarga.path();
@@ -314,6 +343,7 @@ await paso('computador: combinar la copia del celular dos veces no duplica', asy
   await pc.goto(`${BASE}#/arbol`);
   await ve(pc, 'Todas: 7');
   await foto(pc, '11-arbol-pc');
+  await boton(pc, 'Buscar').click();
   await pc.getByPlaceholder('Buscar').fill('ARP cree');
   await pc.locator('.lista a', { hasText: 'cree a cualquiera' }).click();
   await pc.getByText('Hoy toca repasarla').click();
@@ -359,6 +389,7 @@ await paso('copia en carpeta: se elige una vez y se pone al día sola', async ()
   });
   await pc.goto(`${BASE}#/ajustes`);
   await pc.reload();
+  await abrir(pc, 'Copia en una carpeta');
   await boton(pc, 'Elegir carpeta').click();
   await ve(pc, 'Copia escrita en preguntas-copia.json');
   await ve(pc, 'Está al día');
@@ -407,6 +438,7 @@ await paso('copia en carpeta: nunca pisa datos que aquí no están, ni escribe e
     await escribirCopia(JSON.stringify(c));
   });
   await pc.goto(`${BASE}#/ajustes`);
+  await abrir(pc, 'Copia en una carpeta');
   await boton(pc, 'Copiar ahora').click();
   await ve(pc, 'tiene 1 registro que no está en este aparato');
   assert.ok((await pc.evaluate(() => leerCopia())).datos.preguntas.some((q) => q.id === 'de-otro-aparato'));
@@ -415,6 +447,7 @@ await paso('copia en carpeta: nunca pisa datos que aquí no están, ni escribe e
   await ve(pc, 'Copia combinada');
   await hasta(pc, async () => (await leerCopia()).datos.preguntas.length === 10);
   await pc.reload();
+  await abrir(pc, 'Copia en una carpeta');
   await ve(pc, 'Está al día');
   // Aplicación recién instalada, misma carpeta: el archivo queda intacto.
   await pc.evaluate(() => new Promise((ok, mal) => {
@@ -427,6 +460,7 @@ await paso('copia en carpeta: nunca pisa datos que aquí no están, ni escribe e
     };
   }));
   await pc.reload();
+  await abrir(pc, 'Copia en una carpeta');
   await boton(pc, 'Elegir carpeta').click();
   await ve(pc, 'Aún no hay preguntas que copiar');
   assert.equal((await pc.evaluate(() => leerCopia())).datos.preguntas.length, 10);
@@ -440,6 +474,7 @@ await paso('copia en carpeta: nunca pisa datos que aquí no están, ni escribe e
   await boton(pc, 'Copiar ahora').click();
   await ve(pc, 'No se pudo escribir la copia: disco lleno');
   await pc.reload();
+  await abrir(pc, 'Copia en una carpeta');
   await boton(pc, 'Copiar ahora').click();
   await ve(pc, 'Copia escrita');
   await boton(pc, 'Dejar de copiar').click();
@@ -447,8 +482,56 @@ await paso('copia en carpeta: nunca pisa datos que aquí no están, ni escribe e
   assert.equal((await pc.evaluate(() => leerCopia())).datos.preguntas.length, 10, 'dejar de copiar no borra el archivo');
 });
 
+await paso('¿Y por qué?: el porqué sin respuesta se vuelve la siguiente pregunta y echa raíces', async () => {
+  const q = await abrirAparato({ ...devices['Pixel 7'], permissions: ['microphone'] }, '2026-05-04T19:00:00-05:00');
+  await q.getByLabel('Tu primera pregunta').fill('¿Por qué reiniciar arregla tantas cosas?');
+  await boton(q, 'Guardar y responder').click();
+  assert.ok(await boton(q, '¿Y por qué?').isDisabled(), 'sin respuesta no hay de qué preguntar por qué');
+  const area = q.getByLabel('Explícalo como si');
+  await area.fill('Porque el programa empieza limpio.');
+  await boton(q, '¿Y por qué?').click();
+  await q.keyboard.type('Porque la memoria se vacía');
+  await ve(q, '1 porqué');
+  await boton(q, '¿Y por qué?').click();
+  await boton(q, '¿Y por qué?').click(); // dos toques no apilan huecos
+  assert.equal(await area.inputValue(), 'Porque el programa empieza limpio.\n\n¿Y por qué?\nPorque la memoria se vacía\n\n¿Y por qué?\n');
+  await foto(q, '17-porques');
+  await sinDesborde(q);
+  // Lo importante cabe en la pantalla sin deslizar.
+  for (const nombre of ['Hablar', '¿Y por qué?', 'Me trabé aquí', 'Revisar']) {
+    const caja = await q.getByRole('button', { name: nombre, exact: true }).boundingBox();
+    assert.ok(caja.y + caja.height <= q.viewportSize().height, `${nombre} queda fuera de la pantalla`);
+  }
+  await boton(q, 'Revisar').click();
+  await ve(q, 'Hasta aquí llegué');
+  await foto(q, '18-porques-revisar');
+  await q.getByRole('button', { name: /2\s*A medias/ }).click();
+  assert.equal(await q.getByLabel('Siguiente pregunta').inputValue(), '¿Por qué la memoria se vacía?');
+
+  // El mensaje hablado basta para cerrar, y espera en el inicio.
+  await boton(q, 'O dímelo en voz alta').click();
+  await boton(q, /^Terminar 0:01/).click();
+  await boton(q, /^Escuchar/).waitFor();
+  await foto(q, '19-mensaje');
+  await boton(q, 'Cerrar sesión').click();
+  await ve(q, 'Listo. Puedes cerrar la aplicación.');
+  await q.clock.setSystemTime(new Date('2026-05-12T19:00:00-05:00'));
+  await q.goto(BASE);
+  await ve(q, 'Pasaron 8 días');
+  await boton(q, /^Oír lo que te dejaste dicho 0:0/).click();
+  await boton(q, /^Parar/).waitFor();
+  await foto(q, '20-volver');
+  await q.goto(`${BASE}#/arbol`);
+  await q.locator('.ficha-pregunta').getByText('¿Por qué la memoria se vacía?').waitFor();
+  await boton(q, 'Ir a su origen').click();
+  await ve(q, 'Llegaste a 1 porqué.');
+  await foto(q, '21-raices');
+  await q.context().close();
+});
+
 await paso('temas editables y modo claro', async () => {
   await pc.goto(`${BASE}#/ajustes`);
+  await abrir(pc, 'Temas', 'Apariencia');
   await pc.getByLabel('Tema nuevo').fill('Historia');
   await boton(pc, 'Añadir').click();
   await pc.getByLabel('Nombre del tema Historia').waitFor();

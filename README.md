@@ -72,11 +72,13 @@ Qué esperar:
 
 ## Qué hay en cada pantalla
 
-- **Responder.** Escribe o toca **Decirlo en voz alta**. La grabación se queda en el aparato (unos 180 KB por minuto, máximo 5 minutos), no se transcribe y va incluida en la copia de seguridad.
+- **Responder.** Escribe o toca **Hablar**. La grabación se queda en el aparato (unos 180 KB por minuto, máximo 5 minutos), no se transcribe y va incluida en la copia de seguridad.
+- **¿Y por qué?** Baja un nivel más en tu explicación. Donde no sepas seguir, deja el hueco: al cerrar se convierte en tu siguiente pregunta.
+- **Cerrar.** «Dónde quedé» se puede escribir o decir en voz alta (hasta un minuto). Al volver, el inicio te deja oírlo.
 - **Repasar.** Cada vez que una pregunta vuelve, pide explicarla de otra forma: con un ejemplo, una comparación, sin palabras técnicas.
 - **Revisar.** Al pegar la respuesta correcta, muestra qué términos suyos no nombraste. Compara palabras, no significados: la calificación la pones tú.
-- **Árbol.** Cada pregunta es un nudo. Una yema cerrada está sin responder; cada nivel ganado le saca otro par de hojas, y dominada da fruto. Toca una rama para explicarla o preguntar desde ahí, acércate con dos dedos (en el computador, los botones o doble clic), y usa los filtros o la búsqueda para iluminar solo lo que te interesa. **Ver crecer** muestra la historia.
-- **Cuaderno.** Tus últimas explicaciones ordenadas por capítulos. Se imprime o se descarga en Markdown, que abre Obsidian.
+- **Árbol.** Cada pregunta es un nudo. Una yema cerrada está sin responder; cada nivel ganado le saca otro par de hojas, y dominada da fruto. Las raíces crecen con cada porqué respondido. Toca una rama para explicarla o preguntar desde ahí, acércate con dos dedos (en el computador, los botones o doble clic), y usa los filtros o la búsqueda para iluminar solo lo que te interesa. **Ver crecer** muestra la historia.
+- **Libro** (dentro de Árbol). Tus últimas explicaciones ordenadas por capítulos. Lo que toca repasar hoy solo se asoma. Se imprime o se descarga en Markdown, que abre Obsidian.
 
 ## Cómo decide qué toca
 
@@ -100,6 +102,7 @@ Escalones: 1, 3, 7, 16 y 35 días. Además:
 | Decisión | Apoyo |
 |---|---|
 | Responder de memoria antes de mirar; repasos espaciados; explicar con palabras propias | Dunlosky et al. (2013), *Improving Students' Learning With Effective Learning Techniques*. Práctica de recuperación y distribuida: utilidad alta. Autoexplicación: moderada. |
+| «¿Y por qué?» | Dunlosky et al. (2013): preguntarse el porqué (interrogación elaborativa) tiene utilidad moderada. Rozenblit y Keil (2002), *The misunderstood limits of folk science*: creemos entender las cosas mejor de lo que las entendemos, y se nota al explicarlas paso a paso. |
 | Cerrar siempre con una pregunta abierta | [Ghibellini y Meier (2025)](https://doi.org/10.1057/s41599-025-05000-w): hay una tendencia general a **retomar** lo interrumpido. El mismo metaanálisis no encontró que lo inconcluso se **recuerde** mejor; por eso existe «Dónde quedé». |
 | «Mi momento»: cuando pase X, abro la aplicación | [Gollwitzer y Sheeran (2006)](https://doi.org/10.1016/S0065-2601(06)38002-1): los planes de ese tipo ayudan a cumplir metas (d = 0,65 en 94 estudios). |
 | Sin rachas, puntos ni avisos | Decisión de diseño: una racha rota castiga justo el momento en que más importa volver. |
@@ -117,10 +120,12 @@ js/
   cola.js         qué pregunta sigue (puro)
   ramas.js        forma del árbol (puro)
   comparar.js     términos que faltaron (puro)
-  cuaderno.js     capítulos y Markdown (puro)
+  porques.js      niveles de «¿Y por qué?» (puro)
+  libro.js        capítulos y Markdown (puro)
   retos.js        una forma distinta de explicar en cada repaso
   paisaje.js      dibujo animado del árbol
   voz.js          grabar y escuchar
+  pantalla.js     no dejar que se apague mientras piensas o hablas
   carpeta.js      copia de salida en una carpeta
   resumen.js      vista legible dentro de la copia (puro)
   respaldo.js     exportar, validar y combinar (puro)

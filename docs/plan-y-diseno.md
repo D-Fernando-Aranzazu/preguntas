@@ -6,9 +6,14 @@
 
 - la pregunta abierta y «Dónde quedé», primero al abrir;
 - tras una ausencia, un saludo sin regaño, y el tiempo fuera cuenta a favor en el repaso;
-- un árbol que crece hacia arriba y se puede ver crecer;
+- un árbol que crece hacia arriba con cada pregunta y hacia abajo con cada porqué;
 - el origen de una palabra al cerrar cada sesión (se puede apagar);
 - capturar una pregunta desde el menú Compartir.
+
+**Dos ideas que sostienen todo**
+
+- *¿Y por qué?* El borde de lo que sabes es la mejor siguiente pregunta. La aplicación te lleva hasta ese borde y lo guarda por ti.
+- *Un mensaje para quien vuelve.* Retomar cuesta porque se pierde el hilo; oír tu propia voz diciendo dónde ibas lo devuelve.
 
 **Reglas que la descripción dejaba abiertas**
 
