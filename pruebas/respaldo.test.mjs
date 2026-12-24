@@ -8,7 +8,7 @@ const pregunta = (id, mas = {}) => ({ id, texto: `¿${id}?`, temaId: 'redes', pa
 const intento = (id, mas = {}) => ({ id, preguntaId: 'a', sesionId: 's', fecha: 20, texto: 'x', trabas: [{ n: 1, nota: 'aquí' }], audios: [{ id: 'v1', segundos: 9 }], calificacion: 3, modificada: 20, ...mas });
 const datos = (mas = {}) => ({
   preguntas: [pregunta('a')], intentos: [intento('i1')],
-  sesiones: [{ id: 's', inicio: 15, fin: 30, modificada: 30, preguntaIds: ['a'], dondeQuede: 'allí', siguienteId: 'a' }],
+  sesiones: [{ id: 's', inicio: 15, fin: 30, modificada: 30, preguntaIds: ['a'], dondeQuede: 'allí', siguienteId: 'a', audios: [{ id: 'v1', segundos: 9 }] }],
   temas: [{ id: 'redes', nombre: 'Redes', orden: 0, modificada: 1, borrada: null }],
   audios: [{ id: 'v1', tipo: 'audio/webm;codecs=opus', datos: 'QUJD', segundos: 9, modificada: 20 }],
   ajustes: [{ clave: 'letra', valor: 'grande' }, { clave: 'ultimoRespaldo', valor: 5 }], ...mas,

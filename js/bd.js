@@ -104,6 +104,22 @@ export function guardarAjuste(clave, valor) {
   return guardar({ ajustes: [{ clave, valor }] });
 }
 
+/**
+ * Cambia un ajuste solo si el guardado cumple `vigente`. Lectura y escritura van en la
+ * misma transacción, así que nada puede colarse en medio.
+ * @returns {Promise<boolean>} si se escribió
+ */
+export function actualizarAjuste(clave, valor, vigente) {
+  return transaccion(['ajustes'], 'readwrite', (almacen) => {
+    let escrito = false;
+    const lectura = almacen('ajustes').get(clave);
+    lectura.onsuccess = () => {
+      if (lectura.result && vigente(lectura.result.valor)) { almacen('ajustes').put({ clave, valor }); escrito = true; }
+    };
+    return () => escrito;
+  });
+}
+
 /** Cambia todos los datos y antes deja una copia de los actuales, en la misma transacción. */
 export function reemplazarTodo(datos, copiaActual) {
   return transaccion([...ALMACENES, 'audios', 'seguridad'], 'readwrite', (almacen) => {

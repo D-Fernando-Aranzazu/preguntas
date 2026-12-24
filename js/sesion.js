@@ -1,13 +1,18 @@
 // La sesión de estudio: responder → revisar → cerrar.
 // Se guarda a cada paso, así que cerrar la app a mitad de frase no pierde nada.
 
-import { guardar, guardarAjuste, nuevoId } from './bd.js';
+import { actualizarAjuste, guardar, nuevoId } from './bd.js';
 import { buscarIgual, pendiente } from './cola.js';
 import { guardarYa } from './dom.js';
+import { porqueAbierto } from './porques.js';
 
 export const MINUTOS = 10;
 
-export const persistir = (s) => guardarAjuste('sesionActiva', s);
+/**
+ * Guarda el avance de la sesión. Si mientras tanto se cerró o cambió de pregunta, no
+ * escribe: un autoguardado tardío no debe revivirla ni pisar la nueva.
+ */
+export const persistir = (s) => actualizarAjuste('sesionActiva', s, (v) => v.id === s.id && v.preguntaId === s.preguntaId);
 
 /** ¿Hay una respuesta, escrita o hablada? */
 export const hayRespuesta = (s) => Boolean(s.texto.trim() || s.audios?.length);
@@ -42,7 +47,7 @@ export async function empezar(ctx, preguntaId, { diez = false } = {}) {
       audios: previo?.audios ?? [],
       correcta: '', fuente: '', origen: '',
       intentoId: null,
-      dondeQuede: s?.dondeQuede ?? '', siguiente: null, enlazar: true,
+      dondeQuede: s?.dondeQuede ?? '', mensaje: s?.mensaje ?? [], siguiente: null, enlazar: true,
     };
   }
   if (diez) s.finTemporizador = Date.now() + MINUTOS * 60000;
@@ -111,9 +116,11 @@ export function siguientePropuesta(ctx, s) {
   const p = ctx.ix.vivas.get(s.preguntaId);
   if (p && !s.intentoId && !ctx.ix.estados.get(p.id)) return p.texto;
   const id = pendiente(ctx.ix);
-  // Solo se propone la que ya estaba de siguiente; las demás abiertas van como sugerencia.
+  // Se propone la que ya estaba de siguiente. Si no hay, el porqué que quedó sin
+  // responder. Las demás abiertas van como sugerencia.
   const ultima = ctx.ix.sesiones.at(-1);
-  return id && ultima?.siguienteId === id ? ctx.ix.vivas.get(id).texto : '';
+  if (id && ultima?.siguienteId === id) return ctx.ix.vivas.get(id).texto;
+  return porqueAbierto(s.texto) ?? '';
 }
 
 /** Cierra la sesión y crea la siguiente pregunta, todo en una sola escritura. */
@@ -140,7 +147,7 @@ export async function cerrar(ctx, s) {
   }
   cambios.sesiones.push({
     id: s.id, inicio: s.inicio, fin: ahora, modificada: ahora, preguntaIds: s.hechas,
-    dondeQuede: s.dondeQuede.trim(), siguienteId,
+    dondeQuede: s.dondeQuede.trim(), siguienteId, audios: s.mensaje ?? [],
   });
   await guardar(cambios, ['sesionActiva']);
 }

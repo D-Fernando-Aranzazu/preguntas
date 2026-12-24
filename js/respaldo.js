@@ -43,7 +43,7 @@ const LECTORES = {
   sesiones: (r) => esId(r.id) && esFecha(r.inicio) && esFecha(r.fin) ? {
     id: r.id, inicio: r.inicio, fin: r.fin, modificada: fechaONulo(r.modificada) ?? r.fin,
     preguntaIds: Array.isArray(r.preguntaIds) ? r.preguntaIds.filter(esId) : [],
-    dondeQuede: texto(r.dondeQuede), siguienteId: idONulo(r.siguienteId),
+    dondeQuede: texto(r.dondeQuede), siguienteId: idONulo(r.siguienteId), audios: leerListaDeAudios(r.audios),
   } : null,
   temas: (r) => esId(r.id) && texto(r.nombre).trim() ? {
     id: r.id, nombre: r.nombre, orden: Number.isFinite(r.orden) ? r.orden : 999,
@@ -99,7 +99,7 @@ function leerSesionActiva(s) {
     texto: texto(s.texto), trabas: leerTrabas(s.trabas), audios: leerListaDeAudios(s.audios),
     correcta: texto(s.correcta), fuente: texto(s.fuente), origen: texto(s.origen),
     intentoId: idONulo(s.intentoId), hechas: Array.isArray(s.hechas) ? s.hechas.filter(esId) : [],
-    dondeQuede: texto(s.dondeQuede), siguiente: typeof s.siguiente === 'string' ? s.siguiente : null,
+    dondeQuede: texto(s.dondeQuede), mensaje: leerListaDeAudios(s.mensaje), siguiente: typeof s.siguiente === 'string' ? s.siguiente : null,
     enlazar: s.enlazar !== false,
   };
 }
