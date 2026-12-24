@@ -36,7 +36,7 @@ export async function empezar(ctx, preguntaId, { diez = false } = {}) {
       trabas: previo?.trabas ?? [],
       correcta: '', fuente: '', origen: '',
       intentoId: null,
-      dondeQuede: '', siguiente: null, enlazar: true,
+      dondeQuede: s?.dondeQuede ?? '', siguiente: null, enlazar: true,
     };
   }
   if (diez) s.finTemporizador = Date.now() + MINUTOS * 60000;
