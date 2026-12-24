@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { crearRespaldo, leerRespaldo, combinar } from '../js/respaldo.js';
+
+const pregunta = (id, mas = {}) => ({ id, texto: `¿${id}?`, temaId: 'redes', padreId: null, correcta: '', fuente: '', origen: '', creada: 10, modificada: 10, borrada: null, ...mas });
+const intento = (id, mas = {}) => ({ id, preguntaId: 'a', sesionId: 's', fecha: 20, texto: 'x', trabas: [{ n: 1, nota: 'aquí' }], calificacion: 3, modificada: 20, ...mas });
+const datos = (mas = {}) => ({
+  preguntas: [pregunta('a')], intentos: [intento('i1')],
+  sesiones: [{ id: 's', inicio: 15, fin: 30, modificada: 30, preguntaIds: ['a'], dondeQuede: 'allí', siguienteId: 'a' }],
+  temas: [{ id: 'redes', nombre: 'Redes', orden: 0, modificada: 1, borrada: null }],
+  ajustes: [{ clave: 'letra', valor: 'grande' }, { clave: 'ultimoRespaldo', valor: 5 }], ...mas,
+});
+const viaje = (d) => leerRespaldo(JSON.stringify(crearRespaldo(d)));
+
+test('ida y vuelta: lo exportado se importa idéntico', () => {
+  const d = datos();
+  const { datos: r, omitidos } = viaje(d);
+  assert.equal(omitidos, 0);
+  assert.deepEqual({ ...r, ajustes: null }, { ...d, ajustes: null });
+  assert.deepEqual(r.ajustes, [{ clave: 'letra', valor: 'grande' }]);
+});
+
+test('rechaza archivos ajenos con un mensaje claro', () => {
+  assert.throws(() => leerRespaldo('hola'), /JSON válido/);
+  for (const c of ['null', '[]', '{"app":"otra"}', '{"app":"preguntas"}']) assert.throws(() => leerRespaldo(c), /no es un respaldo/);
+  assert.throws(() => leerRespaldo('{"app":"preguntas","version":99,"datos":{}}'), /versión más nueva/);
+  assert.throws(() => leerRespaldo('{"app":"preguntas","version":1,"datos":{"preguntas":{}}}'), /dañado/);
+});
+
+test('omite registros dañados y conserva los sanos', () => {
+  const { datos: r, omitidos } = viaje(datos({ preguntas: [pregunta('a'), { id: 'b' }, null, 7], intentos: [intento('i1'), intento('i2', { calificacion: 9 })] }));
+  assert.equal(omitidos, 4);
+  assert.equal(r.preguntas.length, 1);
+  assert.equal(r.intentos.length, 1);
+});
+
+test('un ajuste con valor raro se descarta', () => {
+  const { datos: r } = viaje(datos({ ajustes: [{ clave: 'apariencia', valor: 'neón' }, { clave: 'sesionActiva', valor: { id: 3 } }, { clave: '__proto__', valor: 1 }] }));
+  assert.deepEqual(r.ajustes, []);
+});
+
+test('combinar une celular y computador sin duplicar', () => {
+  const celular = datos({ intentos: [intento('i1'), intento('i2', { fecha: 50 })] });
+  const pc = datos({ preguntas: [pregunta('a'), pregunta('b')], intentos: [intento('i1'), intento('i3', { fecha: 60 })] });
+  const r = combinar(celular, pc);
+  assert.deepEqual(r.intentos.map((x) => x.id), ['i1', 'i2', 'i3']);
+  assert.deepEqual(r.preguntas.map((x) => x.id), ['a', 'b']);
+  assert.deepEqual(combinar(r, pc), r);
+});
+
+test('al chocar gana la edición más reciente, sin perder textos', () => {
+  const vieja = datos({ preguntas: [pregunta('a', { correcta: 'respuesta larga', modificada: 10 })] });
+  const nueva = datos({ preguntas: [pregunta('a', { texto: '¿mejor?', modificada: 99 })] });
+  for (const r of [combinar(vieja, nueva), combinar(nueva, vieja)]) {
+    assert.equal(r.preguntas[0].texto, '¿mejor?');
+    assert.equal(r.preguntas[0].correcta, 'respuesta larga');
+  }
+});
+
+test('un borrado posterior se respeta al combinar', () => {
+  const r = combinar(datos(), datos({ preguntas: [pregunta('a', { borrada: 80, modificada: 80 })] }));
+  assert.equal(r.preguntas[0].borrada, 80);
+});
