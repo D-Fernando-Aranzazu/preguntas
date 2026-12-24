@@ -1,0 +1,4 @@
+# Finales de línea iguales en todas partes: el sello del service worker depende de ello.
+* text=auto eol=lf
+*.woff2 binary
+*.png binary

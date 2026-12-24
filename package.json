@@ -1,0 +1,13 @@
+{
+  "name": "preguntas",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "PWA personal para retomar el estudio a partir de preguntas propias",
+  "scripts": {
+    "test": "node --test pruebas/*.test.mjs",
+    "servir": "node herramientas/servidor.mjs",
+    "sellar": "node herramientas/sellar.mjs",
+    "navegador": "node pruebas/navegador.mjs"
+  }
+}
