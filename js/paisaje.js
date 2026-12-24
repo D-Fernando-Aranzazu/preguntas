@@ -2,6 +2,7 @@
 //
 // La forma se inspira en el olivo: ramas que se afinan y hojas largas que salen por
 // pares. Cada nivel ganado agrega un par; una pregunta dominada, además, da fruto.
+// Bajo tierra están los porqués: cada «¿Y por qué?» respondido alarga una raíz.
 // Todo en grises. El verde solo marca lo elegido y lo que buscas.
 
 import { h } from './dom.js';
@@ -9,9 +10,12 @@ import { enTerrazas, plantar } from './ramas.js';
 import { camino } from './cola.js';
 import { siguienteEstado, dominio } from './repaso.js';
 import { dia } from './fechas.js';
+import { profundidad } from './porques.js';
 
 const entre = (v, a, b) => Math.min(b, Math.max(a, v));
 const suave = (t) => t * t * (3 - 2 * t);
+const NIVEL_RAIZ = 0.5; // lo que baja una raíz con cada porqué, en unidades del árbol
+const MAX_NIVELES = 6;
 const quieto = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /**
@@ -38,6 +42,17 @@ export function paisaje(ix, { siguiente = null, alElegir = null, alMover = null,
       estado = siguienteEstado(estado, x.calificacion, dia(x.fecha));
       return [indice.get(x.fecha), dominio(estado)];
     });
+    let hondo = 0;
+    n.hondura = ix.intentos(n.id).map((x) => {
+      hondo = Math.max(hondo, Math.min(MAX_NIVELES, profundidad(x.texto)));
+      return [indice.get(x.fecha), hondo];
+    });
+    n.hondo = hondo;
+  });
+  // Las raíces de cada árbol: una por pregunta en la que cavaste, en orden de aparición.
+  parcelas.forEach((q, i) => {
+    q.raices = nodos.filter((n) => n.parcela === i && n.hondo > 0).sort((a, b) => a.nace - b.nace).slice(0, 9);
+    q.hondo = q.raices.length ? Math.max(...q.raices.map((n) => n.hondo)) * NIVEL_RAIZ + 0.25 : 0;
   });
 
   let ahora = fin; // momento de la historia que se está viendo
@@ -75,7 +90,7 @@ export function paisaje(ix, { siguiente = null, alElegir = null, alMover = null,
     const css = getComputedStyle(lienzo);
     const color = (v) => css.getPropertyValue(`--${v}`).trim();
     m = {
-      W, H, nitidez, u, suelos: suelos.map((y) => y + bajar), letra: parseFloat(getComputedStyle(document.documentElement).fontSize) * 0.8,
+      W, H, nitidez, u, uy, suelos: suelos.map((y) => y + bajar), letra: parseFloat(getComputedStyle(document.documentElement).fontSize) * 0.8,
       rama: color('rama'), fondo: color('fondo'), borde: color('borde'), acento: color('acento'),
       linea: color('linea'), texto: color('texto'), tenue: color('tenue'),
       tonos: ['fondo', 'd1', 'd2', 'd3', 'd4', 'd5'].map(color),
@@ -138,6 +153,52 @@ export function paisaje(ix, { siguiente = null, alElegir = null, alMover = null,
     g.arc(punta.x, punta.y, b / 2, 0, 6.2832, true); // mismo giro que la rama: si no, abre un hueco
   }
 
+  /** Raíces: bajan un tramo por porqué, abriéndose y afinándose. */
+  function raices(peso) {
+    g.strokeStyle = m.rama;
+    g.fillStyle = m.rama;
+    g.globalAlpha = resaltadas ? 0.5 : 0.85;
+    parcelas.forEach((q) => {
+      if (!q.raices.length) return;
+      const tallo = nodos.find((n) => n.parcela === q.raices[0].parcela);
+      const base = entre(peso[tallo.i] ** 0.52 * m.u * 0.066, 0.9, Math.min(22, m.u)) * 1.5;
+      q.raices.forEach((n, k) => {
+        let hondo = 0;
+        for (const [cuando, nuevo] of n.hondura) hondo += (nuevo - hondo) * suave(entre(ahora - cuando + 1, 0, 1));
+        if (hondo < 0.05) return;
+        const lado = k % 2 ? -1 : 1;
+        let rumbo = k === 0 ? (n.azar - 0.5) * 0.4 : lado * (0.42 + Math.ceil(k / 2) * 0.24);
+        let x = n.pieX + (k === 0 ? 0 : lado * base * 0.22);
+        let y = n.suelo;
+        const tramo = NIVEL_RAIZ * m.uy;
+        for (let j = 0; j < Math.ceil(hondo); j++) {
+          const parte = Math.min(1, hondo - j);
+          const [ax, ay] = [x, y];
+          const giro = (((n.azar * 53 * (j + 3)) % 1) - 0.5) * 0.7;
+          x += Math.sin(rumbo) * tramo * parte * 1.15;
+          y += Math.cos(rumbo) * tramo * parte;
+          g.beginPath();
+          g.lineWidth = Math.max(0.9, base * 0.42 * (1 - j / (n.hondo + 1)));
+          g.moveTo(ax, ay);
+          g.quadraticCurveTo(ax + Math.sin(rumbo - giro) * tramo * 0.6 * parte, ay + Math.cos(rumbo - giro) * tramo * 0.5 * parte, x, y);
+          g.stroke();
+          // Una raicilla en cada nivel alcanzado: así se pueden contar.
+          if (parte === 1 && m.u * camara.k > 14) {
+            const l = tramo * 0.42;
+            const hacia = rumbo + (j % 2 ? 1 : -1) * 0.95;
+            g.lineWidth = Math.max(0.7, base * 0.14);
+            g.beginPath();
+            g.moveTo(x, y);
+            g.quadraticCurveTo(x + Math.sin(hacia) * l * 0.6, y + Math.cos(hacia) * l * 0.35, x + Math.sin(hacia) * l, y + Math.cos(hacia) * l * 0.85);
+            g.stroke();
+          }
+          rumbo = rumbo * 0.72 + giro * 0.5;
+        }
+      });
+    });
+    g.globalAlpha = 1;
+  }
+
   function hoja(x, y, dir, largo) {
     const [c, s] = [Math.cos(dir) * largo, Math.sin(dir) * largo];
     g.moveTo(x, y);
@@ -159,6 +220,7 @@ export function paisaje(ix, { siguiente = null, alElegir = null, alMover = null,
     g.clearRect(0, 0, m.W, m.H);
     g.setTransform(nitidez * k, 0, 0, nitidez * k, nitidez * camara.x, nitidez * camara.y);
 
+    g.lineCap = 'round';
     g.strokeStyle = m.linea;
     g.lineWidth = 1 / k;
     g.beginPath();
@@ -171,6 +233,8 @@ export function paisaje(ix, { siguiente = null, alElegir = null, alMover = null,
     for (let i = nodos.length - 1; i >= 0; i--) if (nodos[i].padre !== null) peso[nodos[i].padre] += peso[i];
     const grosor = peso.map((p) => entre(p ** 0.52 * u * 0.066, 0.9, Math.min(22, u)));
     const ruta = elegida === null ? null : new Set(camino(ix, elegida));
+
+    raices(peso);
 
     // 1. Ramas, por capas: apagadas, normales y el camino elegido.
     const capas = [[], [], []];
@@ -550,7 +614,8 @@ export function paisaje(ix, { siguiente = null, alElegir = null, alMover = null,
   document.fonts?.load('500 16px Literata').then(() => { for (const n of nodos) n.lineas = null; repintar(); });
 
   // Un árbol alto necesita más espacio para que se distingan sus pisos.
-  lienzo.style.setProperty('--pisos', Math.max(alto, ancho * 0.6));
+  const masHondo = Math.max(0, ...parcelas.map((q) => q.hondo));
+  lienzo.style.setProperty('--pisos', Math.max(alto, ancho * 0.6) + masHondo);
   return {
     el: lienzo, momentos, fin, ver, animar, parar, elegir, encuadrar,
     enMarcha: () => crecimiento !== 0,

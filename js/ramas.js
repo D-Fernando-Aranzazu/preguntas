@@ -105,7 +105,8 @@ export function plantar(ix) {
 
 /**
  * Reparte los árboles en terrazas para que se vean lo más grandes posible en un
- * espacio de W × H. Devuelve la escala y, por parcela, su x y el fondo de su terraza.
+ * espacio de W × H. Devuelve la escala y, por parcela, su x y el suelo de su terraza.
+ * `hondo` es lo que bajan las raíces de esa parcela; se reserva bajo el suelo.
  */
 export function enTerrazas(parcelas, W, H, maxima) {
   const SEPARA = 1.3; // entre árboles
@@ -121,11 +122,12 @@ export function enTerrazas(parcelas, W, H, maxima) {
       if (f && f.ancho + SEPARA + q.ancho <= tope) {
         f.ancho += SEPARA + q.ancho;
         f.alto = Math.max(f.alto, q.alto);
+        f.hondo = Math.max(f.hondo, q.hondo ?? 0);
         f.de.push(n);
-      } else filas.push({ ancho: q.ancho, alto: q.alto, de: [n] });
+      } else filas.push({ ancho: q.ancho, alto: q.alto, hondo: q.hondo ?? 0, de: [n] });
     });
     const ancho = Math.max(0.6, ...filas.map((f) => f.ancho));
-    const alto = filas.reduce((s, f) => s + f.alto + AIRE, 0);
+    const alto = filas.reduce((s, f) => s + f.alto + f.hondo + AIRE, 0);
     const u = Math.min(maxima, W / ancho, H / alto);
     // Ante el mismo tamaño se prefieren menos terrazas.
     if (!mejor || u > mejor.u * 1.04 || (u > mejor.u * 0.96 && filas.length < mejor.filas.length)) mejor = { u, filas, alto };
@@ -139,6 +141,7 @@ export function enTerrazas(parcelas, W, H, maxima) {
     let x = (W - f.ancho * u) / 2;
     for (const n of f.de) { lugares[n] = { x, y }; x += (parcelas[n].ancho + SEPARA) * u; }
     f.y = y;
+    y += f.hondo * uy;
   }
   return { u, uy, lugares, suelos: filas.map((f) => f.y), alto: y };
 }
