@@ -40,6 +40,15 @@ const ve = (p, texto) => p.getByText(texto).first().waitFor();
 // Se compara con el ancho del aparato: innerWidth crece junto con el desborde y no lo delata.
 const sinDesborde = async (p) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth) <= p.viewportSize().width, 'hay desplazamiento horizontal');
 
+/** Repite una comprobación asíncrona hasta que se cumpla (waitForFunction no espera promesas). */
+async function hasta(p, comprobar) {
+  for (let i = 0; i < 40; i++) {
+    if (await p.evaluate(comprobar) === true) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`no se cumplió: ${comprobar}`);
+}
+
 async function cerrarSesion(p, quede, siguiente) {
   await p.getByLabel('Dónde quedé').fill(quede);
   if (siguiente !== undefined) await p.getByLabel('Siguiente pregunta').fill(siguiente);
@@ -132,6 +141,7 @@ await paso('a los 9 días: saludo sin culpa, y 10 minutos sirve primero la pendi
   await p.clock.setSystemTime(new Date('2026-03-11T20:00:00-05:00'));
   await p.goto(BASE);
   await ve(p, 'Pasaron 9 días y no perdiste nada');
+  assert.equal(await p.locator('.inicio circle.sigue').evaluate((c) => getComputedStyle(c).fill), 'none', 'la yema del inicio va vacía');
   await ve(p, '1 repaso hoy');
   await ve(p, 'Llevas 9 días sin guardar una copia');
   await foto(p, '06-inicio');
@@ -324,6 +334,117 @@ await paso('reemplazar y deshacer; un archivo ajeno se rechaza', async () => {
   await ve(pc, 'Importación deshecha');
   await pc.goto(`${BASE}#/arbol`);
   await ve(pc, 'Todas: 7');
+});
+
+await paso('copia en carpeta: se elige una vez y se pone al día sola', async () => {
+  // El selector del sistema no se puede automatizar. Se reemplaza por una carpeta real
+  // del navegador (OPFS), con los mismos objetos y permisos simulables.
+  await pc.addInitScript(() => {
+    window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('Sincronizada', { create: true });
+    const permiso = () => localStorage.getItem('permiso') ?? 'granted';
+    FileSystemHandle.prototype.queryPermission = async () => permiso();
+    FileSystemHandle.prototype.requestPermission = async () => {
+      if (permiso() === 'prompt') localStorage.setItem('permiso', localStorage.getItem('respuesta') ?? 'granted');
+      return permiso();
+    };
+    window.leerCopia = async () => {
+      const d = await window.showDirectoryPicker();
+      return JSON.parse(await (await (await d.getFileHandle('preguntas-copia.json')).getFile()).text());
+    };
+    window.escribirCopia = async (texto) => {
+      const w = await (await (await window.showDirectoryPicker()).getFileHandle('preguntas-copia.json', { create: true })).createWritable();
+      await w.write(texto);
+      await w.close();
+    };
+  });
+  await pc.goto(`${BASE}#/ajustes`);
+  await pc.reload();
+  await boton(pc, 'Elegir carpeta').click();
+  await ve(pc, 'Copia escrita en preguntas-copia.json');
+  await ve(pc, 'Está al día');
+  await foto(pc, '15-carpeta');
+  const c = await pc.evaluate(() => leerCopia());
+  assert.equal(c.app, 'preguntas');
+  assert.equal(c.datos.preguntas.length, 7);
+  assert.equal(c.datos.audios.length, 1);
+  assert.equal(c.resumen.preguntas.length, 7);
+  assert.ok(!c.datos.ajustes.some((a) => /carpeta/i.test(a.clave)));
+  // Guardar una pregunta basta: nadie toca «copiar».
+  await pc.goto(`${BASE}#/nueva`);
+  await pc.getByRole('textbox', { name: 'Pregunta', exact: true }).fill('¿Qué es Syncthing?');
+  await boton(pc, 'Guardar').first().click();
+  await hasta(pc, async () => (await leerCopia()).datos.preguntas.length === 8);
+});
+
+await paso('copia en carpeta: al reabrir pide permiso solo con un toque, y negarlo no rompe nada', async () => {
+  await pc.evaluate(() => { localStorage.setItem('permiso', 'prompt'); localStorage.setItem('respuesta', 'denied'); });
+  await pc.goto(`${BASE}#/diez`);
+  await pc.getByLabel('Explícalo como si').fill('Una respuesta');
+  await boton(pc, 'Revisar').click();
+  await pc.getByRole('button', { name: /3\s*Bien/ }).click();
+  await cerrarSesion(pc, 'Bien con esto.', '¿Y qué sigue?');
+  assert.equal(await pc.evaluate(async () => (await leerCopia()).datos.preguntas.length), 8, 'sin permiso no se escribe');
+  await pc.evaluate(() => { localStorage.setItem('permiso', 'prompt'); localStorage.setItem('respuesta', 'granted'); });
+  await pc.goto(BASE);
+  await ve(pc, 'La copia en tu carpeta está atrasada');
+  await foto(pc, '16-carpeta-atrasada');
+  await boton(pc, 'Actualizar').click();
+  await ve(pc, 'Copia al día');
+  assert.equal(await pc.evaluate(async () => (await leerCopia()).resumen.siguientePregunta), '¿Y qué sigue?');
+  // El caso de todos los días: se reabre la app y el propio «Cerrar sesión» renueva el permiso.
+  await pc.evaluate(() => localStorage.setItem('permiso', 'prompt'));
+  await pc.goto(`${BASE}#/diez`);
+  await pc.getByLabel('Explícalo como si').fill('Otra respuesta');
+  await boton(pc, 'Parar aquí').click();
+  await cerrarSesion(pc, 'Cierre con permiso.');
+  await hasta(pc, async () => (await leerCopia()).resumen.dondeQuede === 'Cierre con permiso.');
+});
+
+await paso('copia en carpeta: nunca pisa datos que aquí no están, ni escribe estando vacía', async () => {
+  await pc.evaluate(async () => {
+    const c = await leerCopia();
+    c.datos.preguntas.push({ ...c.datos.preguntas[0], id: 'de-otro-aparato', texto: '¿Solo en la copia?', padreId: null });
+    await escribirCopia(JSON.stringify(c));
+  });
+  await pc.goto(`${BASE}#/ajustes`);
+  await boton(pc, 'Copiar ahora').click();
+  await ve(pc, 'tiene 1 registro que no está en este aparato');
+  assert.ok((await pc.evaluate(() => leerCopia())).datos.preguntas.some((q) => q.id === 'de-otro-aparato'));
+  await boton(pc, 'Combinar esa copia con lo que tengo').click();
+  await boton(pc, 'Combinar con lo que tengo').last().click();
+  await ve(pc, 'Copia combinada');
+  await hasta(pc, async () => (await leerCopia()).datos.preguntas.length === 10);
+  await pc.reload();
+  await ve(pc, 'Está al día');
+  // Aplicación recién instalada, misma carpeta: el archivo queda intacto.
+  await pc.evaluate(() => new Promise((ok, mal) => {
+    const a = indexedDB.open('preguntas');
+    a.onsuccess = () => {
+      const tx = a.result.transaction(['preguntas', 'intentos', 'sesiones', 'ajustes'], 'readwrite');
+      for (const n of tx.objectStoreNames) tx.objectStore(n).clear();
+      tx.oncomplete = () => { a.result.close(); ok(); };
+      tx.onerror = mal;
+    };
+  }));
+  await pc.reload();
+  await boton(pc, 'Elegir carpeta').click();
+  await ve(pc, 'Aún no hay preguntas que copiar');
+  assert.equal((await pc.evaluate(() => leerCopia())).datos.preguntas.length, 10);
+  // Un fallo al escribir se avisa y no afecta los datos.
+  await pc.evaluate(async () => { const t = JSON.stringify(await leerCopia()); sessionStorage.setItem('copia', t); });
+  const guardada = await pc.evaluate(() => sessionStorage.getItem('copia'));
+  await pc.locator('input[type=file]').setInputFiles({ name: 'c.json', mimeType: 'application/json', buffer: Buffer.from(guardada) });
+  await boton(pc, 'Reemplazar todo').click();
+  await ve(pc, 'Datos reemplazados');
+  await pc.evaluate(() => { FileSystemFileHandle.prototype.createWritable = async () => { throw new Error('disco lleno'); }; });
+  await boton(pc, 'Copiar ahora').click();
+  await ve(pc, 'No se pudo escribir la copia: disco lleno');
+  await pc.reload();
+  await boton(pc, 'Copiar ahora').click();
+  await ve(pc, 'Copia escrita');
+  await boton(pc, 'Dejar de copiar').click();
+  await boton(pc, 'Elegir carpeta').waitFor();
+  assert.equal((await pc.evaluate(() => leerCopia())).datos.preguntas.length, 10, 'dejar de copiar no borra el archivo');
 });
 
 await paso('temas editables y modo claro', async () => {

@@ -52,6 +52,24 @@ Luego abre <http://localhost:8080>.
 - Celular y computador no se sincronizan solos. Para juntarlos, guarda copia en uno, pásala al otro y elige **Combinar**: no duplica, y si editaste lo mismo en ambos gana lo más reciente.
 - Toda importación se puede deshacer desde Ajustes. Eso también revierte lo que hayas escrito después de importar.
 
+## Copia en una carpeta sincronizada
+
+**Ajustes → Copia en una carpeta** mantiene al día un archivo, `preguntas-copia.json`, en una carpeta que eliges una vez. Si esa carpeta la sincroniza Syncthing, la copia llega sola al computador, sin nube.
+
+1. Crea una carpeta en el celular, por ejemplo `Documentos/Preguntas`. Android no permite elegir Descargas ni la raíz del almacenamiento.
+2. En la aplicación: **Ajustes → Elegir carpeta** y permite el acceso.
+3. Comparte esa carpeta en Syncthing.
+
+Qué esperar:
+
+- Necesita Chrome 132 o posterior. Sin eso, usa **Guardar copia** y mueve el archivo.
+- Mientras la aplicación siga abierta se actualiza sola. Al reabrirla, Chrome para Android vuelve a pedir permiso: es una regla del navegador. La pregunta aparece al tocar **Cerrar sesión**; responder **Permitir** es el único toque extra. En el computador, Chrome puede recordar el permiso.
+- No se actualiza con la aplicación cerrada.
+- Es solo de salida: nunca cambia lo guardado en la aplicación ni borra archivos. Tampoco escribe encima si el archivo tiene datos que faltan en el aparato, ni cuando la aplicación está vacía.
+- Usa una carpeta o un aparato por copia. Si celular y computador escriben el mismo archivo, cada uno se detendrá al ver datos ajenos y te ofrecerá combinar.
+- El archivo empieza con un `resumen` legible (pregunta, tema, nivel, explicaciones) y sigue con todos los datos. **Importar copia** también lo acepta.
+- Contiene todo lo que escribes: no lo subas a un repositorio público.
+
 ## Qué hay en cada pantalla
 
 - **Responder.** Escribe o toca **Decirlo en voz alta**. La grabación se queda en el aparato (unos 180 KB por minuto, máximo 5 minutos), no se transcribe y va incluida en la copia de seguridad.
@@ -103,6 +121,8 @@ js/
   retos.js        una forma distinta de explicar en cada repaso
   paisaje.js      dibujo animado del árbol
   voz.js          grabar y escuchar
+  carpeta.js      copia de salida en una carpeta
+  resumen.js      vista legible dentro de la copia (puro)
   respaldo.js     exportar, validar y combinar (puro)
   calendario.js   recordatorio .ics (puro)
   sesion.js       responder → revisar → cerrar

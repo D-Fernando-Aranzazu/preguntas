@@ -1,3 +1,7 @@
 node_modules/
 *.log
 .DS_Store
+# Copias con datos personales: nunca al repositorio público
+preguntas-copia*.json
+preguntas-2*.json
+mi-cuaderno-*.md
