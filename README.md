@@ -57,7 +57,7 @@ Luego abre <http://localhost:8080>.
 - **Responder.** Escribe o toca **Decirlo en voz alta**. La grabación se queda en el aparato (unos 180 KB por minuto, máximo 5 minutos), no se transcribe y va incluida en la copia de seguridad.
 - **Repasar.** Cada vez que una pregunta vuelve, pide explicarla de otra forma: con un ejemplo, una comparación, sin palabras técnicas.
 - **Revisar.** Al pegar la respuesta correcta, muestra qué términos suyos no nombraste. Compara palabras, no significados: la calificación la pones tú.
-- **Árbol.** Cada pregunta es un nudo y cada nivel ganado, una hoja. Toca una para ver su pregunta, arrastra de lado para recorrerlas y usa **Ver crecer** para ver la historia.
+- **Árbol.** Cada pregunta es un nudo. Una yema cerrada está sin responder; cada nivel ganado le saca otro par de hojas, y dominada da fruto. Toca una rama para explicarla o preguntar desde ahí, acércate con dos dedos (en el computador, los botones o doble clic), y usa los filtros o la búsqueda para iluminar solo lo que te interesa. **Ver crecer** muestra la historia.
 - **Cuaderno.** Tus últimas explicaciones ordenadas por capítulos. Se imprime o se descarga en Markdown, que abre Obsidian.
 
 ## Cómo decide qué toca

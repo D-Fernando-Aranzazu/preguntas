@@ -1,7 +1,7 @@
 // Service worker: guarda la aplicación completa para abrirla sin internet.
 // Las dos constantes las escribe `npm run sellar`; no se editan a mano.
 
-const VERSION = '3ae1cb34ca';
+const VERSION = '2330423efe';
 const ARCHIVOS = [
   './',
   'manifest.webmanifest',

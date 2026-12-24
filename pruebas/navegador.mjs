@@ -37,7 +37,8 @@ async function paso(nombre, fn) {
 const foto = (p, nombre) => process.env.CAPTURAS && p.screenshot({ path: `${process.env.CAPTURAS}/${nombre}.png` });
 const boton = (p, name) => p.getByRole('button', { name });
 const ve = (p, texto) => p.getByText(texto).first().waitFor();
-const sinDesborde = async (p) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'hay desplazamiento horizontal');
+// Se compara con el ancho del aparato: innerWidth crece junto con el desborde y no lo delata.
+const sinDesborde = async (p) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth) <= p.viewportSize().width, 'hay desplazamiento horizontal');
 
 async function cerrarSesion(p, quede, siguiente) {
   await p.getByLabel('Dónde quedé').fill(quede);
@@ -190,6 +191,7 @@ await paso('compartir desde otra app deja la fuente lista y pide mi pregunta', a
   assert.match(await p.getByLabel('De dónde salió').inputValue(), /ejemplo\.org/);
   await p.getByRole('textbox', { name: 'Pregunta', exact: true }).fill('¿Quién inventó ARP?');
   await foto(p, '08-nueva');
+  await sinDesborde(p);
   await boton(p, 'De ninguna. Tocar para elegir').click();
   await p.getByPlaceholder('Buscar entre tus preguntas').fill('cree arp');
   await p.locator('dialog .item').click();
@@ -199,21 +201,32 @@ await paso('compartir desde otra app deja la fuente lista y pide mi pregunta', a
   await ve(p, '<img src=x onerror=alert(1)>');
 });
 
-await paso('árbol, línea de tiempo y búsqueda', async () => {
+await paso('árbol: ofrece la siguiente, se toca, se filtra, se busca y se ve crecer', async () => {
   await p.getByRole('link', { name: 'Árbol' }).click();
-  await ve(p, '5 preguntas');
-  assert.equal(await p.locator('.arbol li').last().locator('.tuya').innerText(), '¿Por qué ARP le cree a cualquiera?', 'la raíz va abajo');
+  await ve(p, 'Todas: 5');
+  await p.locator('.ficha-pregunta').getByText('¿De dónde viene la palabra protocolo?').waitFor();
+  await p.waitForTimeout(500);
   await foto(p, '09-arbol');
   await sinDesborde(p);
+  await boton(p, 'Ir a su origen').click();
+  await p.locator('.ficha-pregunta').getByText('¿Cómo se descubre un ARP falso?').waitFor();
+  const caja = await p.locator('.paisaje').boundingBox();
+  await p.touchscreen.tap(caja.x + caja.width / 2, caja.y + caja.height - 60);
+  await p.locator('.ficha-pregunta').getByText('¿Por qué ARP le cree a cualquiera?').waitFor();
+  await sinDesborde(p);
+  await foto(p, '09b-arbol-toque');
+  await p.getByText('Tocan hoy: 2').click();
+  await p.getByText('Leer las 2 que coinciden').click();
+  await p.locator('.lista li').nth(1).waitFor();
+  assert.equal(await p.locator('.lista li').count(), 2);
+  await p.getByText('Todas: 5').click();
   await p.getByRole('slider').fill('0');
   await ve(p, /^2 de marzo.*: 1 pregunta$/);
   await boton(p, 'Ver crecer').click();
   await p.waitForFunction(() => document.querySelector('.crecer p').textContent === 'Así está hoy');
-  const caja = await p.locator('.paisaje').boundingBox();
-  await p.touchscreen.tap(caja.x + caja.width / 2, caja.y + caja.height - 24);
-  await p.locator('.pie a').waitFor();
-  await foto(p, '09b-arbol-toque');
   await p.getByPlaceholder('Buscar').fill('salon');
+  await ve(p, 'Leer la que coincide');
+  await p.locator('.lista li').first().waitFor();
   assert.equal(await p.locator('.lista li').count(), 1, 'busca también dentro de las explicaciones');
 });
 
@@ -233,7 +246,7 @@ await paso('el cuaderno reúne mis explicaciones y se descarga en Markdown', asy
 await paso('borrar se puede deshacer', async () => {
   await p.locator('.lista a').click();
   await boton(p, 'Borrar').click();
-  await ve(p, '4 preguntas');
+  await ve(p, 'Todas: 4');
   await boton(p, 'Deshacer').click();
   await p.getByRole('heading', { name: '¿Por qué ARP le cree a cualquiera?' }).waitFor();
 });
@@ -289,10 +302,10 @@ await paso('computador: combinar la copia del celular dos veces no duplica', asy
     await ve(pc, 'Copia combinada');
   }
   await pc.goto(`${BASE}#/arbol`);
-  await ve(pc, '7 preguntas');
+  await ve(pc, 'Todas: 7');
   await foto(pc, '11-arbol-pc');
   await pc.getByPlaceholder('Buscar').fill('ARP cree');
-  await pc.locator('.lista a').first().click();
+  await pc.locator('.lista a', { hasText: 'cree a cualquiera' }).click();
   await pc.getByText('Hoy toca repasarla').click();
   await boton(pc, /^Escuchar/).click();
   await boton(pc, /^Parar/).waitFor(); // la voz viajó dentro de la copia
@@ -310,7 +323,7 @@ await paso('reemplazar y deshacer; un archivo ajeno se rechaza', async () => {
   await pc.getByRole('button', { name: 'Deshacer', exact: true }).click();
   await ve(pc, 'Importación deshecha');
   await pc.goto(`${BASE}#/arbol`);
-  await ve(pc, '7 preguntas');
+  await ve(pc, 'Todas: 7');
 });
 
 await paso('temas editables y modo claro', async () => {
