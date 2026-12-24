@@ -7,6 +7,7 @@ import { DOMINIOS, estadoDeRepaso, previsiones, dominio, estaVencida } from '../
 import { faltantes } from '../comparar.js';
 import { retoPara } from '../retos.js';
 import { paisaje } from '../paisaje.js';
+import { pedirPermiso } from '../carpeta.js';
 import { MAX_SEGUNDOS, duracion, grabar, puedeGrabar, reproductor } from '../voz.js';
 import { relativo } from '../fechas.js';
 import { persistir, pasarARevisar, cambiarPaso, calificar, parar, siguientePropuesta, cerrar, empezar, hayRespuesta } from '../sesion.js';
@@ -272,6 +273,9 @@ function cierre(ctx, s) {
       falla[0].focus();
       return;
     }
+    // Este toque sirve también para renovar el permiso de la carpeta, si se eligió una.
+    // El cierre no espera la respuesta ni depende de ella.
+    pedirPermiso(ctx);
     await cerrar(ctx, s);
     await irSinHistorial('listo');
   });

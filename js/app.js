@@ -5,6 +5,7 @@ import { leerTodo } from './bd.js';
 import { indexar } from './cola.js';
 import { dia } from './fechas.js';
 import { avisar, guardarYa, h } from './dom.js';
+import { copiar } from './carpeta.js';
 import { inicio, diez, retomar } from './vistas/inicio.js';
 import { sesion, listo } from './vistas/sesion.js';
 import { nueva, editar } from './vistas/formulario.js';
@@ -74,6 +75,8 @@ export async function mostrar() {
     }
     scrollTo(0, 0);
     contenido.alMostrar?.();
+    // Si hay carpeta y permiso vigente, la copia se pone al día sola y en silencio.
+    if (ctx.ajuste('carpeta')) copiar();
     if (!contenido.contains(document.activeElement)) {
       const titulo = contenido.querySelector('h1');
       if (titulo) { titulo.tabIndex = -1; titulo.focus({ preventScroll: true }); }

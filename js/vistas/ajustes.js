@@ -2,10 +2,11 @@
 
 import { h, avisar, confirmar, descargar } from '../dom.js';
 import { guardar, guardarAjuste, leerTodo, leerTodoConAudios, leerCopiaDeSeguridad, nuevoId, reemplazarTodo } from '../bd.js';
-import { crearRespaldo, leerRespaldo, combinar } from '../respaldo.js';
+import { AJUSTES_LOCALES, crearRespaldo, leerRespaldo, combinar } from '../respaldo.js';
+import { NOMBRE_COPIA, copiar, elegirCarpeta, estadoDeCarpeta, olvidarCarpeta, puedeUsarCarpeta } from '../carpeta.js';
 import { dia, fechaLarga, relativo, diasEntre } from '../fechas.js';
 import { eventoDiario } from '../calendario.js';
-import { instalar, mostrar, sePuedeInstalar } from '../app.js';
+import { instalar, leerContexto, mostrar, sePuedeInstalar } from '../app.js';
 import { desempacar, empacar } from '../voz.js';
 import { plural } from './comunes.js';
 
@@ -18,7 +19,7 @@ export async function guardarCopia() {
   avisar('Copia descargada. Súbela a tu nube o pásala al otro aparato.');
 }
 
-async function importar(archivo) {
+export async function importar(archivo) {
   let leido;
   try {
     leido = leerRespaldo(await archivo.text());
@@ -38,8 +39,8 @@ async function importar(archivo) {
   const actual = await leerTodoConAudios();
   datos.audios = datos.audios.map(desempacar);
   if (modo === 'reemplazar') {
-    // Lo propio de este aparato (última copia) se conserva.
-    datos.ajustes.push(...actual.ajustes.filter((a) => a.clave === 'ultimoRespaldo'));
+    // Lo propio de este aparato (última copia, carpeta elegida) se conserva.
+    datos.ajustes.push(...actual.ajustes.filter((a) => AJUSTES_LOCALES.includes(a.clave)));
   }
   await reemplazarTodo(modo === 'combinar' ? combinar(actual, datos) : datos, actual);
   await refrescarTema();
@@ -64,9 +65,21 @@ async function refrescarTema() {
 export async function ajustes(ctx) {
   const previa = await leerCopiaDeSeguridad();
   const protegido = await navigator.storage?.persisted?.().catch(() => false);
+  const carpeta = await estadoDeCarpeta(ctx);
+  // Una copia silenciosa puede terminar con esta pantalla abierta: se refresca solo su parte.
+  let seccion = copiaEnCarpeta(ctx, carpeta);
+  const refrescar = async () => {
+    if (!seccion.isConnected) { removeEventListener('copia-escrita', refrescar); return; }
+    const nuevo = await leerContexto();
+    const otra = copiaEnCarpeta(nuevo, await estadoDeCarpeta(nuevo));
+    seccion.replaceWith(otra);
+    seccion = otra;
+  };
+  addEventListener('copia-escrita', refrescar);
   return h('div.pila.amplia',
     h('h1', 'Ajustes'),
     respaldo(ctx, previa, protegido),
+    seccion,
     momento(ctx),
     temas(ctx),
     apariencia(ctx),
@@ -103,6 +116,62 @@ function respaldo(ctx, previa, protegido) {
           avisar(ok ? 'Listo: el navegador no borrará tus datos por su cuenta.' : 'El navegador no lo concedió todavía. Suele hacerlo cuando instalas la aplicación.');
         },
       }, 'Pedir que no los borre')));
+}
+
+/** Copia de salida a una carpeta del aparato, por ejemplo una que Syncthing sincroniza. */
+function copiaEnCarpeta(ctx, { estado, nombre, fecha, ajenos }) {
+  const seccion = (...hijos) => h('section.ajuste.pila', h('h2', 'Copia en una carpeta'), hijos);
+  const explicacion = h('p', `Mantiene al día un archivo, ${NOMBRE_COPIA}, en una carpeta de este aparato. Sirve para sincronizarla con el computador.`);
+  if (!puedeUsarCarpeta()) {
+    return seccion(explicacion, h('p.nota', 'Este navegador no deja escribir en carpetas. En Android hace falta Chrome 132 o posterior. Mientras tanto usa «Guardar copia» y mueve el archivo a tu carpeta.'));
+  }
+  const elegir = async () => {
+    const r = await elegirCarpeta();
+    if (r) await contarResultado(r);
+  };
+  if (estado === 'sin-carpeta') {
+    return seccion(explicacion,
+      h('p.nota', 'Crea antes una carpeta propia, por ejemplo dentro de Documentos. Android no permite usar Descargas ni la raíz del almacenamiento.'),
+      h('button.secundario', { type: 'button', onclick: elegir }, 'Elegir carpeta'));
+  }
+  const cuando = fecha ? `Última copia: ${relativo(dia(fecha), ctx.hoy)}, ${new Date(fecha).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' }).replace(/\.$/, '')}.` : 'Todavía no se ha escrito.';
+  const detalle = {
+    'al-dia': 'Está al día.',
+    pendiente: 'Se está poniendo al día.',
+    permiso: 'Hay cambios sin copiar. Android pide permiso cada vez que vuelves a abrir la aplicación.',
+    ajena: `El archivo de la carpeta tiene ${plural(ajenos, 'registro que no está', 'registros que no están')} en este aparato, así que no se tocó.`,
+    error: 'La última vez no se pudo escribir. Revisa que la carpeta siga existiendo.',
+  }[estado];
+  return seccion(
+    h('p', 'Carpeta: ', h('strong', nombre), '. ', cuando),
+    h('p.nota', detalle),
+    estado === 'ajena'
+      ? [h('button.principal', { type: 'button', onclick: async () => {
+        const r = await copiar({ pedir: true, leer: true });
+        if (r.archivo) await importar(r.archivo); else await contarResultado(r);
+      } }, 'Combinar esa copia con lo que tengo'),
+      h('button.texto', { type: 'button', onclick: async () => {
+        const si = await confirmar('Escribir encima de esa copia', 'El archivo de la carpeta quedará solo con lo que hay en este aparato. Lo demás que tenía se pierde.', [['Escribir encima', true, 'secundario']]);
+        if (si) await contarResultado(await copiar({ pedir: true, encima: true }));
+      } }, 'Dejar solo lo de este aparato')]
+      : h('button.secundario', { type: 'button', onclick: async () => contarResultado(await copiar({ pedir: true, forzar: true })) }, 'Copiar ahora'),
+    h('div.fila.entre',
+      h('button.texto', { type: 'button', onclick: elegir }, 'Cambiar de carpeta'),
+      h('button.texto', { type: 'button', onclick: async () => {
+        await olvidarCarpeta();
+        await mostrar();
+        avisar('La carpeta ya no se actualiza. El archivo que tenía sigue ahí.');
+      } }, 'Dejar de copiar')));
+}
+
+async function contarResultado({ estado, detalle }) {
+  await mostrar();
+  avisar({
+    'al-dia': `Copia escrita en ${NOMBRE_COPIA}.`,
+    permiso: 'Sin permiso no se puede escribir en la carpeta. Tus datos siguen guardados aquí.',
+    ajena: 'Esa carpeta ya tiene una copia con datos que no están aquí. No se tocó.',
+    vacia: 'Aún no hay preguntas que copiar. Se escribirá cuando guardes la primera.',
+  }[estado] ?? `No se pudo escribir la copia${detalle ? `: ${detalle}` : ''}. Tus datos siguen guardados aquí.`);
 }
 
 /** Plan "cuando pase X, haré Y": ata el hábito a algo que ya ocurre en el día. */

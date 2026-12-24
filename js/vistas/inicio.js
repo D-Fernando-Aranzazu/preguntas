@@ -11,11 +11,13 @@ import { indexar } from '../cola.js';
 import { irSinHistorial, ir } from '../app.js';
 import { formulario } from './formulario.js';
 import { guardarCopia } from './ajustes.js';
+import { copiar, estadoDeCarpeta } from '../carpeta.js';
+import { avisar } from '../dom.js';
 import { plural } from './comunes.js';
 
 const DIAS_DE_AUSENCIA = 3;
 
-export function inicio(ctx) {
+export async function inicio(ctx) {
   const { ix, hoy, sesion } = ctx;
   if (!ix.vivas.size) return bienvenida(ctx);
 
@@ -42,7 +44,7 @@ export function inicio(ctx) {
           ? `${repasos} repasos hoy. Con uno basta.`
           : plural(repasos, 'repaso hoy', 'repasos hoy'))
         : h('p.tenue', 'Sin repasos hoy')),
-    recordatorioDeCopia(ctx));
+    await avisoDeCarpeta(ctx) ?? recordatorioDeCopia(ctx));
 }
 
 /** Tras varios días fuera: sin regaño, y con el camino de vuelta a la vista. */
@@ -100,6 +102,21 @@ function arbolDeEjemplo() {
     id: `${i}-${k}`, preguntaId: p.id, fecha: p.creada + (k * (k + 9) + 1) * DIA, calificacion: (i + k) % 4 === 3 ? 2 : 4,
   })));
   return indexar({ preguntas, intentos });
+}
+
+/** Una línea, solo si la carpeta quedó atrasada y hace falta un toque para seguir. */
+async function avisoDeCarpeta(ctx) {
+  const { estado } = await estadoDeCarpeta(ctx);
+  if (estado === 'ajena' || estado === 'error') {
+    return h('div.fila.entre', h('span.nota', 'La copia en tu carpeta necesita que la revises.'), h('a.texto', { href: '#/ajustes' }, 'Revisar'));
+  }
+  return estado === 'permiso' ? h('div.fila.entre',
+    h('span.nota', 'La copia en tu carpeta está atrasada.'),
+    h('button.texto', { type: 'button', onclick: async () => {
+      const r = await copiar({ pedir: true });
+      await irSinHistorial('inicio');
+      if (r.estado === 'al-dia') avisar('Copia al día.');
+    } }, 'Actualizar')) : null;
 }
 
 function recordatorioDeCopia(ctx) {
