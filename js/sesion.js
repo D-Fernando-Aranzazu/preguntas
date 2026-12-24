@@ -9,7 +9,12 @@ export const MINUTOS = 10;
 
 export const persistir = (s) => guardarAjuste('sesionActiva', s);
 
-const sinNada = (s) => !s.texto.trim() && !s.trabas.length && !s.hechas.length;
+/** ¿Hay una respuesta, escrita o hablada? */
+export const hayRespuesta = (s) => Boolean(s.texto.trim() || s.audios?.length);
+
+const sinNada = (s) => !hayRespuesta(s) && !s.trabas.length && !s.hechas.length;
+
+const borradorDe = (s) => ({ texto: s.texto, trabas: s.trabas, audios: s.audios ?? [] });
 
 /** Empieza (o continúa) una sesión con la pregunta indicada. */
 export async function empezar(ctx, preguntaId, { diez = false } = {}) {
@@ -21,7 +26,7 @@ export async function empezar(ctx, preguntaId, { diez = false } = {}) {
   const cambios = [];
   if (!s || s.preguntaId !== preguntaId) {
     const borradores = { ...ctx.ajuste('borradores', {}) };
-    if (s?.texto.trim()) borradores[s.preguntaId] = { texto: s.texto, trabas: s.trabas };
+    if (s && hayRespuesta(s)) borradores[s.preguntaId] = borradorDe(s);
     const previo = borradores[preguntaId];
     delete borradores[preguntaId];
     cambios.push({ clave: 'borradores', valor: borradores });
@@ -34,6 +39,7 @@ export async function empezar(ctx, preguntaId, { diez = false } = {}) {
       paso: 'responder',
       texto: previo?.texto ?? '',
       trabas: previo?.trabas ?? [],
+      audios: previo?.audios ?? [],
       correcta: '', fuente: '', origen: '',
       intentoId: null,
       dondeQuede: s?.dondeQuede ?? '', siguiente: null, enlazar: true,
@@ -74,6 +80,7 @@ export async function calificar(ctx, s, calificacion) {
     fecha: previo?.fecha ?? ahora,
     texto: s.texto,
     trabas: s.trabas,
+    audios: s.audios ?? [],
     calificacion,
     modificada: ahora,
   };
@@ -125,10 +132,10 @@ export async function cerrar(ctx, s) {
     });
   }
   // Si se paró antes de calificar, lo escrito queda como borrador de esa pregunta.
-  if (!s.intentoId && s.texto.trim()) {
+  if (!s.intentoId && hayRespuesta(s)) {
     cambios.ajustes.push({
       clave: 'borradores',
-      valor: { ...ctx.ajuste('borradores', {}), [s.preguntaId]: { texto: s.texto, trabas: s.trabas } },
+      valor: { ...ctx.ajuste('borradores', {}), [s.preguntaId]: borradorDe(s) },
     });
   }
   cambios.sesiones.push({

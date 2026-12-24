@@ -1,7 +1,8 @@
 // Acceso a IndexedDB. Todo lo que se guarda pasa por aquí.
 
 const NOMBRE = 'preguntas';
-const VERSION = 1;
+// Versión 2: agrega `audios`. Subir de versión nunca borra lo que ya hay.
+const VERSION = 2;
 export const ALMACENES = ['preguntas', 'intentos', 'sesiones', 'temas', 'ajustes'];
 
 const TEMAS_INICIALES = ['Redes', 'Ciberseguridad', 'Inglés', 'Filosofía', 'Soporte'];
@@ -11,8 +12,10 @@ let conexion = null;
 function abrir() {
   conexion ??= new Promise((cumplir, fallar) => {
     const solicitud = indexedDB.open(NOMBRE, VERSION);
-    solicitud.onupgradeneeded = () => {
+    solicitud.onupgradeneeded = (e) => {
       const bd = solicitud.result;
+      if (e.oldVersion < 2) bd.createObjectStore('audios', { keyPath: 'id' });
+      if (e.oldVersion >= 1) return;
       for (const a of ['preguntas', 'intentos', 'sesiones', 'temas']) bd.createObjectStore(a, { keyPath: 'id' });
       bd.createObjectStore('ajustes', { keyPath: 'clave' });
       // Copia automática previa a una importación, para poder deshacerla.
@@ -53,6 +56,26 @@ export function leerTodo() {
   });
 }
 
+/** Las grabaciones pesan, así que se leen aparte y solo cuando hacen falta. */
+export function leerAudio(id) {
+  return transaccion(['audios'], 'readonly', (almacen) => {
+    const lectura = almacen('audios').get(id);
+    return () => lectura.result ?? null;
+  });
+}
+
+export async function leerTodoConAudios() {
+  const audios = await transaccion(['audios'], 'readonly', (almacen) => {
+    const lectura = almacen('audios').getAll();
+    return () => lectura.result;
+  });
+  return { ...await leerTodo(), audios };
+}
+
+export function borrarAudio(id) {
+  return transaccion(['audios'], 'readwrite', (almacen) => { almacen('audios').delete(id); });
+}
+
 /**
  * Guarda varios registros de una vez: o quedan todos o no queda ninguno.
  * @param {Object<string, object[]>} cambios por ejemplo { preguntas: [p], ajustes: [a] }
@@ -75,12 +98,12 @@ export function guardarAjuste(clave, valor) {
 
 /** Cambia todos los datos y antes deja una copia de los actuales, en la misma transacción. */
 export function reemplazarTodo(datos, copiaActual) {
-  return transaccion([...ALMACENES, 'seguridad'], 'readwrite', (almacen) => {
+  return transaccion([...ALMACENES, 'audios', 'seguridad'], 'readwrite', (almacen) => {
     if (copiaActual) almacen('seguridad').put({ clave: 'antesDeImportar', fecha: Date.now(), datos: copiaActual });
     else almacen('seguridad').clear();
-    for (const a of ALMACENES) {
+    for (const a of [...ALMACENES, 'audios']) {
       almacen(a).clear();
-      for (const r of datos[a]) almacen(a).put(r);
+      for (const r of datos[a] ?? []) almacen(a).put(r);
     }
   });
 }

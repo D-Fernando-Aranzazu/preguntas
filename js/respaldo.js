@@ -1,6 +1,7 @@
 // Respaldo en JSON: armar, validar y combinar. Funciones puras.
 
-export const VERSION_RESPALDO = 1;
+// Versión 2: incluye las grabaciones de voz. Las copias de la versión 1 se siguen leyendo.
+export const VERSION_RESPALDO = 2;
 export const DIAS_ENTRE_RESPALDOS = 7;
 // Ajustes propios de cada aparato: no viajan en el respaldo.
 const AJUSTES_LOCALES = ['ultimoRespaldo', 'nueva'];
@@ -15,6 +16,7 @@ export function crearRespaldo(datos, ahora = Date.now()) {
       intentos: datos.intentos,
       sesiones: datos.sesiones,
       temas: datos.temas,
+      audios: datos.audios ?? [],
       ajustes: datos.ajustes.filter((a) => !AJUSTES_LOCALES.includes(a.clave)),
     },
   };
@@ -36,7 +38,7 @@ const LECTORES = {
   intentos: (r) => esId(r.id) && esId(r.preguntaId) && esFecha(r.fecha) && [1, 2, 3, 4].includes(r.calificacion) ? {
     id: r.id, preguntaId: r.preguntaId, sesionId: idONulo(r.sesionId), fecha: r.fecha,
     texto: texto(r.texto), calificacion: r.calificacion, modificada: fechaONulo(r.modificada) ?? r.fecha,
-    trabas: leerTrabas(r.trabas),
+    trabas: leerTrabas(r.trabas), audios: leerListaDeAudios(r.audios),
   } : null,
   sesiones: (r) => esId(r.id) && esFecha(r.inicio) && esFecha(r.fin) ? {
     id: r.id, inicio: r.inicio, fin: r.fin, modificada: fechaONulo(r.modificada) ?? r.fin,
@@ -47,7 +49,17 @@ const LECTORES = {
     id: r.id, nombre: r.nombre, orden: Number.isFinite(r.orden) ? r.orden : 999,
     modificada: fechaONulo(r.modificada) ?? 1, borrada: fechaONulo(r.borrada),
   } : null,
+  // `datos` es la grabación en base64; quien importa la vuelve a convertir en audio.
+  audios: (r) => esId(r.id) && /^audio\/[\w.+-]+(;.*)?$/.test(r.tipo) && /^[A-Za-z0-9+/]+=*$/.test(r.datos) ? {
+    id: r.id, tipo: r.tipo, datos: r.datos, segundos: segundosDe(r), modificada: fechaONulo(r.modificada) ?? 1,
+  } : null,
 };
+
+const segundosDe = (r) => (Number.isFinite(r.segundos) && r.segundos > 0 ? r.segundos : 1);
+
+function leerListaDeAudios(v) {
+  return Array.isArray(v) ? v.filter((a) => a && esId(a.id)).map((a) => ({ id: a.id, segundos: segundosDe(a) })) : [];
+}
 
 function leerTrabas(v) {
   return Array.isArray(v)
@@ -59,7 +71,9 @@ function leerBorradores(v) {
   const limpio = {};
   if (v && typeof v === 'object' && !Array.isArray(v)) {
     for (const [id, b] of Object.entries(v)) {
-      if (esId(id) && b && texto(b.texto)) limpio[id] = { texto: b.texto, trabas: leerTrabas(b.trabas) };
+      if (!esId(id) || !b) continue;
+      const audios = leerListaDeAudios(b.audios);
+      if (texto(b.texto) || audios.length) limpio[id] = { texto: texto(b.texto), trabas: leerTrabas(b.trabas), audios };
     }
   }
   return limpio;
@@ -82,7 +96,7 @@ function leerSesionActiva(s) {
   return {
     id: s.id, inicio: s.inicio, preguntaId: s.preguntaId, finTemporizador: null,
     paso: ['responder', 'revisar', 'cierre'].includes(s.paso) ? s.paso : 'responder',
-    texto: texto(s.texto), trabas: leerTrabas(s.trabas),
+    texto: texto(s.texto), trabas: leerTrabas(s.trabas), audios: leerListaDeAudios(s.audios),
     correcta: texto(s.correcta), fuente: texto(s.fuente), origen: texto(s.origen),
     intentoId: idONulo(s.intentoId), hechas: Array.isArray(s.hechas) ? s.hechas.filter(esId) : [],
     dondeQuede: texto(s.dondeQuede), siguiente: typeof s.siguiente === 'string' ? s.siguiente : null,
@@ -158,6 +172,7 @@ export function combinar(actual, nuevo) {
     intentos: unir(actual.intentos, nuevo.intentos),
     sesiones: unir(actual.sesiones, nuevo.sesiones),
     temas: unir(actual.temas, nuevo.temas),
+    audios: unir(actual.audios ?? [], nuevo.audios ?? []),
     ajustes: [...ajustes.values()],
   };
 }

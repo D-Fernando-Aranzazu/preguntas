@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { crearRespaldo, leerRespaldo, combinar } from '../js/respaldo.js';
 
 const pregunta = (id, mas = {}) => ({ id, texto: `¿${id}?`, temaId: 'redes', padreId: null, correcta: '', fuente: '', origen: '', creada: 10, modificada: 10, borrada: null, ...mas });
-const intento = (id, mas = {}) => ({ id, preguntaId: 'a', sesionId: 's', fecha: 20, texto: 'x', trabas: [{ n: 1, nota: 'aquí' }], calificacion: 3, modificada: 20, ...mas });
+const intento = (id, mas = {}) => ({ id, preguntaId: 'a', sesionId: 's', fecha: 20, texto: 'x', trabas: [{ n: 1, nota: 'aquí' }], audios: [{ id: 'v1', segundos: 9 }], calificacion: 3, modificada: 20, ...mas });
 const datos = (mas = {}) => ({
   preguntas: [pregunta('a')], intentos: [intento('i1')],
   sesiones: [{ id: 's', inicio: 15, fin: 30, modificada: 30, preguntaIds: ['a'], dondeQuede: 'allí', siguienteId: 'a' }],
   temas: [{ id: 'redes', nombre: 'Redes', orden: 0, modificada: 1, borrada: null }],
+  audios: [{ id: 'v1', tipo: 'audio/webm;codecs=opus', datos: 'QUJD', segundos: 9, modificada: 20 }],
   ajustes: [{ clave: 'letra', valor: 'grande' }, { clave: 'ultimoRespaldo', valor: 5 }], ...mas,
 });
 const viaje = (d) => leerRespaldo(JSON.stringify(crearRespaldo(d)));
@@ -60,4 +61,20 @@ test('al chocar gana la edición más reciente, sin perder textos', () => {
 test('un borrado posterior se respeta al combinar', () => {
   const r = combinar(datos(), datos({ preguntas: [pregunta('a', { borrada: 80, modificada: 80 })] }));
   assert.equal(r.preguntas[0].borrada, 80);
+});
+
+test('una copia de la versión 1, sin audios, se sigue leyendo', () => {
+  const vieja = crearRespaldo(datos());
+  vieja.version = 1;
+  delete vieja.datos.audios;
+  delete vieja.datos.intentos[0].audios;
+  const { datos: r, omitidos } = leerRespaldo(JSON.stringify(vieja));
+  assert.equal(omitidos, 0);
+  assert.deepEqual([r.audios, r.intentos[0].audios], [[], []]);
+});
+
+test('una grabación dañada o que no es audio se omite', () => {
+  const { datos: r, omitidos } = viaje(datos({ audios: [{ id: 'x', tipo: 'text/html', datos: 'QUJD' }, { id: 'y', tipo: 'audio/webm', datos: '<b>' }] }));
+  assert.equal(omitidos, 2);
+  assert.deepEqual(r.audios, []);
 });
