@@ -26,12 +26,12 @@
   --acento: #b5c4a5;
   --sobre-acento: #1f2123;
   /* Dominio: más claro cuanto más firme */
-  --d1: #5d6165;
-  --d2: #7b7f83;
-  --d3: #9da1a4;
-  --d4: #c3c6c8;
+  --d1: #6f7478;
+  --d2: #8a8f93;
+  --d3: #a9adb0;
+  --d4: #cbced0;
   --d5: #f3f3f1;
-  --rama: #565b5f;
+  --rama: #4c5155;
   --tuya: 'Literata', Georgia, serif;
   --app: 'Atkinson', system-ui, sans-serif;
   --ancho: 40rem;
@@ -50,12 +50,12 @@
   --tenue: #54595d;
   --acento: #4a5e3e;
   --sobre-acento: #ffffff;
-  --d1: #b4b9bc;
-  --d2: #979ca0;
-  --d3: #74797d;
-  --d4: #4d5256;
+  --d1: #9fa5a9;
+  --d2: #858b8f;
+  --d3: #686e72;
+  --d4: #474c50;
   --d5: #1d1f21;
-  --rama: #a4a9ad;
+  --rama: #b9bec1;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -156,6 +156,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--acento); width: 1.
 /* Fichas: arranques de pregunta, temas */
 .fichas { display: flex; flex-wrap: wrap; gap: .5rem; }
 .ficha {
+  position: relative; /* contiene el botón de opción invisible; sin esto ensancha la página */
   display: inline-flex;
   align-items: center;
   font-size: .9rem;
@@ -237,10 +238,7 @@ details summary { cursor: pointer; min-height: 2.75rem; display: flex; align-ite
 .palabra { border-top: 1px solid var(--linea); padding-top: 1.5rem; }
 
 /* Árbol */
-.arbol { position: relative; }
-.arbol > svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.arbol a { position: relative; display: block; padding: .55rem 0; text-decoration: none; min-height: 3rem; }
-.arbol .tuya, .lista .tuya {
+.lista .tuya {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
@@ -251,8 +249,6 @@ details summary { cursor: pointer; min-height: 2.75rem; display: flex; align-ite
 .n0 { fill: var(--fondo); stroke: var(--borde); stroke-width: 2; }
 .n1 { fill: var(--d1); stroke: var(--borde); } .n2 { fill: var(--d2); } .n3 { fill: var(--d3); }
 .n4 { fill: var(--d4); } .n5 { fill: var(--d5); }
-.rama { fill: none; stroke: var(--rama); stroke-linecap: round; }
-.sigue { fill: none; stroke: var(--acento); stroke-width: 2; }
 .leyenda { display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; font-size: .85rem; color: var(--tenue); }
 .leyenda li { display: flex; align-items: center; gap: .45rem; }
 .leyenda svg, .punto { width: 1rem; height: 1rem; flex: none; }
@@ -303,8 +299,6 @@ dialog input, dialog textarea { background: var(--fondo) !important; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition: none !important; }
 }
 
-.buscador { display: grid; grid-template-columns: 1.4fr 1fr; gap: .6rem; }
-.solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .lista a > span, .lista .item > span { display: block; min-width: 0; }
 .lista a .nota { display: block; margin-top: .15rem; }
 .tema { display: grid; grid-template-columns: 1fr auto; gap: .8rem; align-items: center; }
@@ -317,20 +311,15 @@ dialog input, dialog textarea { background: var(--fondo) !important; }
   .corridas .ficha { flex: none; }
 }
 @media (max-width: 22rem) {
-  .buscador { grid-template-columns: 1fr; }
-  .barra-inferior { flex-wrap: wrap; }
+    .barra-inferior { flex-wrap: wrap; }
   nav a { font-size: .8rem; }
 }
 
 /* El árbol dibujado. --pisos lo pone el código: más alto, más espacio */
-.paisaje { display: block; contain: size; min-width: 0; width: 100%; height: clamp(11rem, calc(var(--pisos) * 3.2rem), max(58vh, 24rem)); }
+.paisaje { display: block; contain: size; min-width: 0; width: 100%; height: clamp(15rem, calc(var(--pisos) * 3.6rem), max(44vh, 19rem)); }
 .paisaje.bajo { height: clamp(9rem, calc(var(--pisos) * 3rem), 14rem); }
 .tocable { cursor: pointer; touch-action: pan-y; }
 figure { margin: 0; display: flex; flex-direction: column; gap: .6rem; }
-.pie { min-height: 4.8rem; }
-.pie a { display: block; text-decoration: none; padding: .3rem 0; }
-.pie .tuya { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 1.15rem; line-height: 1.35; white-space: normal; }
-.pie a .nota { display: block; margin-top: .25rem; text-decoration: underline; text-underline-offset: .25em; text-decoration-thickness: 1px; }
 
 /* Voz */
 .voz { display: inline-flex; align-items: center; justify-content: center; gap: .6rem; font-variant-numeric: tabular-nums; }
@@ -359,3 +348,13 @@ p.tuya.grande { font-size: 1.35rem; line-height: 1.35; font-weight: 500; }
   .capitulo { break-inside: auto; }
   article { break-inside: avoid; }
 }
+
+.marco { position: relative; margin-inline: -1.15rem; }
+.lupas { position: absolute; right: .8rem; top: .2rem; display: flex; gap: .4rem; }
+.lupa { min-height: 2.6rem; min-width: 2.6rem; padding: .2rem .8rem; border: 1px solid var(--linea); border-radius: 2rem; background: var(--fondo); color: var(--tenue); font-size: .95rem; }
+.ficha-pregunta { display: flex; flex-direction: column; gap: .5rem; min-height: 9.5rem; }
+.ficha-pregunta .tuya { font-size: 1.3rem; line-height: 1.35; font-weight: 500; white-space: normal; text-decoration: none; }
+.ficha-pregunta .boton { flex: 1 1 auto; }
+.caminos { gap: 0 1.4rem; }
+@media (pointer: coarse) { .lupa[aria-label] { display: none; } } /* en el celular se acerca con dos dedos */
+@media (min-width: 48rem) { .marco { margin-inline: -4rem; } }

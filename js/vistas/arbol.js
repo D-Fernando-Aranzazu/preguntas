@@ -1,16 +1,14 @@
-// El árbol: primero el dibujo completo, que se toca y se ve crecer; debajo, las
-// mismas preguntas en texto para leerlas, buscarlas y abrirlas.
+// El árbol como mapa de trabajo: se toca, se acerca, se filtra y desde ahí mismo se
+// explica o se pregunta. La lista completa queda plegada, para quien prefiera leer.
 
-import { h, svg } from '../dom.js';
-import { formarArboles } from '../ramas.js';
-import { pendiente } from '../cola.js';
+import { h } from '../dom.js';
+import { pendiente, vencidas, abiertas } from '../cola.js';
 import { paisaje } from '../paisaje.js';
-import { DOMINIOS, dominio, estaVencida } from '../repaso.js';
+import { DOMINIOS, estaVencida } from '../repaso.js';
 import { fechaLarga, dia } from '../fechas.js';
-import { buscar, describirEstado, plural, punto } from './comunes.js';
+import { buscar, describirEstado, nombreTema, plural, punto } from './comunes.js';
 
-const ANCHO_COLUMNA = 26;
-const MAX_ANCHO = 88; // con muchas ramas las columnas se juntan para dejar sitio al texto
+const MAX_LISTA = 60;
 
 export function arbol(ctx) {
   const { ix, hoy } = ctx;
@@ -19,91 +17,98 @@ export function arbol(ctx) {
       h('a.boton.principal', { href: '#/nueva' }, 'Plantar la primera'));
   }
   const siguiente = pendiente(ix);
-  const firmes = [...ix.estados.values()].filter((e) => dominio(e) >= 3).length;
 
-  // --- El dibujo ---
-  const AYUDA = 'Toca una hoja para ver su pregunta, o arrastra de lado para recorrerlas.';
-  const pie = h('div.pie', h('p.nota', AYUDA));
+  // --- El dibujo y sus controles ---
+  const ficha = h('div.ficha-pregunta', { role: 'status' });
+  const todo = h('button.lupa', { type: 'button', hidden: true, onclick: () => dibujo.verTodo() }, 'Ver todo');
   const dibujo = paisaje(ix, {
     siguiente,
-    alElegir: (id) => pie.replaceChildren(h('a', { href: `#/pregunta/${id}` },
-      h('span.tuya', ix.vivas.get(id).texto), h('span.nota', `${describirEstado(ix.estados.get(id), hoy)}. Abrir`))),
+    alElegir: (id) => { ficha.replaceChildren(...detalle(ctx, id, siguiente, dibujo)); },
+    alMover: (cerca) => { todo.hidden = !cerca; },
   });
+  ficha.replaceChildren(...detalle(ctx, null, siguiente, dibujo));
+  const marco = h('div.marco', dibujo.el, h('div.lupas', todo,
+    h('button.lupa', { type: 'button', 'aria-label': 'Alejar', onclick: () => dibujo.acercar(0.6) }, '−'),
+    h('button.lupa', { type: 'button', 'aria-label': 'Acercar', onclick: () => dibujo.acercar(1.7) }, '+')));
 
-  // --- Lista con ramas, búsqueda y tema ---
-  const dibujos = formarArboles(ix).map((a) => ramificar(ctx, a, siguiente));
-  const bosque = h('div.pila.amplia', dibujos.map((d) => d.el));
-  const lista = h('ul.lista', { hidden: true });
-  const campo = h('input', { type: 'search', placeholder: 'Buscar', 'aria-label': 'Buscar en preguntas y explicaciones' });
-  const tema = h('select', { 'aria-label': 'Filtrar por tema' }, h('option', { value: '' }, 'Temas'),
-    ix.temas.map((t) => h('option', { value: t.id }, t.nombre)));
-  const filtrar = () => {
-    const activo = Boolean(campo.value.trim() || tema.value);
-    bosque.hidden = activo;
-    lista.hidden = !activo;
-    if (!activo) { dibujos.forEach((d) => d.pintar()); return; }
-    const halladas = buscar(ix, campo.value, { incluirExplicaciones: true }).filter((p) => !tema.value || p.temaId === tema.value);
-    lista.replaceChildren(...(halladas.length ? halladas.map((p) => h('li', h('a', { href: `#/pregunta/${p.id}` },
-      punto(ix.estados.get(p.id)),
-      h('span', h('span.tuya', p.texto), h('span.nota', describirEstado(ix.estados.get(p.id), hoy))))))
-      : [h('li.nota', 'Ninguna pregunta coincide.')]));
+  // --- Filtros: iluminan el árbol y acortan la lista ---
+  const deHoy = new Set(vencidas(ix, hoy));
+  const sinResponder = new Set(abiertas(ix));
+  const temas = ix.temas.map((t) => [t.nombre, (p) => p.temaId === t.id])
+    .filter(([, cumple]) => [...ix.vivas.values()].some(cumple));
+  const opciones = [
+    [`Todas: ${ix.vivas.size}`, null],
+    deHoy.size && [`Tocan hoy: ${deHoy.size}`, (p) => deHoy.has(p.id)],
+    sinResponder.size && [`Sin responder: ${sinResponder.size}`, (p) => sinResponder.has(p.id)],
+    ...temas,
+  ].filter(Boolean);
+  let filtro = null;
+
+  const campo = h('input', { type: 'search', placeholder: 'Buscar en todo lo que has escrito', 'aria-label': 'Buscar en preguntas y explicaciones' });
+  const lista = h('ul.lista');
+  const cuenta = h('summary');
+  const plegable = h('details', cuenta, lista);
+
+  const aplicar = () => {
+    const activo = Boolean(filtro || campo.value.trim());
+    const halladas = buscar(ix, campo.value, { incluirExplicaciones: true }).filter((p) => !filtro || filtro(p));
+    dibujo.resaltar(activo ? new Set(halladas.map((p) => p.id)) : null);
+    if (activo && halladas.length) dibujo.encuadrar(halladas.map((p) => p.id)); else dibujo.verTodo();
+    cuenta.textContent = activo
+      ? (halladas.length ? `Leer ${halladas.length === 1 ? 'la que coincide' : `las ${halladas.length} que coinciden`}` : 'Ninguna coincide')
+      : 'Leer como lista';
+    if (activo && campo.value.trim() && halladas.length) plegable.open = true;
+    pendienteDeLista = halladas;
+    if (plegable.open) llenar(MAX_LISTA);
   };
-  campo.oninput = filtrar;
-  tema.onchange = filtrar;
+  let pendienteDeLista = [];
+  const llenar = (tope) => lista.replaceChildren(
+    ...pendienteDeLista.slice(0, tope).map((p) => h('li', h('a', { href: `#/pregunta/${p.id}` },
+      punto(ix.estados.get(p.id)),
+      h('span', h('span.tuya', p.texto), h('span.nota', describirEstado(ix.estados.get(p.id), hoy)))))),
+    ...(pendienteDeLista.length > tope ? [h('li', h('button.texto', { type: 'button', onclick: () => llenar(Infinity) }, `Mostrar las ${pendienteDeLista.length}`))] : []));
+  plegable.addEventListener('toggle', () => { if (plegable.open) llenar(MAX_LISTA); });
+  let espera = 0;
+  campo.oninput = () => { clearTimeout(espera); espera = setTimeout(aplicar, 180); };
 
-  return h('div.pila.amplia',
-    h('div.pila.junta', h('h1', 'Tu árbol'),
-      h('p.tenue', `${plural(ix.vivas.size, 'pregunta', 'preguntas')}, ${plural(firmes, 'firme', 'firmes')} o más.`)),
-    h('div.pila.junta', dibujo.el, pie, lineaDeTiempo(ctx, dibujo)),
-    h('a.boton.secundario', { href: '#/cuaderno' }, 'Leer mi cuaderno'),
-    h('div.pila.junta', h('h2', 'Todas tus preguntas'), h('p.nota', 'La raíz de cada árbol está abajo; lo nuevo, arriba.')),
-    h('div.buscador', campo, tema),
-    bosque, lista,
-    h('ul.leyenda', { 'aria-label': 'Significado de los tonos' }, DOMINIOS.map((nombre, n) => h('li', punto(n ? { nivel: n - 1 } : null), nombre))));
+  const vista = h('div.pila',
+    h('div.fila.entre',
+      h('h1', 'Tu árbol'), h('a.texto', { href: '#/cuaderno' }, 'Leer mi cuaderno')),
+    campo,
+    opciones.length > 2 && h('div.fichas.corridas', { role: 'radiogroup', 'aria-label': 'Qué resaltar' }, opciones.map(([nombre, cumple], n) => h('label.ficha',
+      h('input', { type: 'radio', name: 'filtro', checked: n === 0, onchange: () => { filtro = cumple; aplicar(); } }), nombre))),
+    marco, ficha,
+    lineaDeTiempo(ctx, dibujo),
+    plegable,
+    h('details', h('summary', 'Qué significan las hojas'), h('div.pila.junta',
+      h('p', 'Toca una rama para ver su pregunta; con dos dedos la acercas.'),
+      h('p', 'Una yema cerrada es una pregunta sin responder. Con cada nivel que gana le sale otro par de hojas, y más claras. Cuando la dominas, da fruto.'),
+      h('ul.leyenda', DOMINIOS.map((nombre, n) => h('li', punto(n ? { nivel: n - 1 } : null), nombre))))));
+  vista.alMostrar = aplicar;
+  return vista;
 }
 
-function ramificar(ctx, arbolito, siguiente) {
+/** Lo que se puede hacer con la pregunta tocada, sin salir del árbol. */
+function detalle(ctx, id, siguiente, dibujo) {
   const { ix, hoy } = ctx;
-  const paso = Math.min(ANCHO_COLUMNA, MAX_ANCHO / arbolito.columnas);
-  const margen = 14 + (arbolito.columnas - 1) * paso + 22;
-  const capa = svg('svg', { 'aria-hidden': 'true' });
-
-  // En el documento van de arriba hacia abajo: la fila más alta primero.
-  const nodos = arbolito.filas.map((f) => {
-    const estado = ix.estados.get(f.id);
-    const padre = f.padre === null ? null : ix.vivas.get(arbolito.filas[f.padre].id).texto;
-    const li = h('li', h('a', { href: `#/pregunta/${f.id}` },
-      h('span.tuya', ix.vivas.get(f.id).texto),
-      (f.id === siguiente || estaVencida(estado, hoy)) && h('span.nota', f.id === siguiente ? 'La siguiente' : 'Toca repasarla'),
-      h('span', { class: 'solo-lector' }, `${describirEstado(estado, hoy)}. ${padre ? `Sale de: ${padre}` : 'Es una raíz.'}`)));
-    li.style.paddingLeft = `${margen}px`;
-    return { ...f, li, d: dominio(estado) };
-  });
-  const el = h('div.arbol', capa, h('ul', nodos.map((n) => n.li).reverse()));
-
-  const pintar = () => {
-    if (!el.isConnected || !el.clientHeight) return;
-    const base = el.getBoundingClientRect().top;
-    const x = (n) => 14 + n.columna * paso;
-    const y = new Map(nodos.map((n) => [n, n.li.getBoundingClientRect().top - base + 27]));
-    const ramas = nodos.filter((n) => n.padre !== null).map((n) => {
-      const m = nodos[n.padre];
-      const [x0, y0, x1, y1] = [x(m), y.get(m), x(n), y.get(n)];
-      const curva = Math.min(26, (y0 - y1) * 0.6);
-      return svg('path', {
-        class: 'rama',
-        'stroke-width': Math.min(9, 1.8 + Math.log2(n.tamano) * 1.3).toFixed(1),
-        d: x0 === x1 ? `M${x0} ${y0} V${y1}` : `M${x0} ${y0} V${y1 + curva} Q${x0} ${y1 + 3} ${x1} ${y1}`,
-      });
-    });
-    const puntos = nodos.flatMap((n) => [
-      svg('circle', { class: `n${n.d}`, cx: x(n), cy: y.get(n), r: 5.5 + n.d * 0.6 }),
-      ...(n.id === siguiente ? [svg('circle', { class: 'sigue', cx: x(n), cy: y.get(n), r: 10 })] : []),
-    ]);
-    capa.replaceChildren(...ramas, ...puntos);
-  };
-  new ResizeObserver(pintar).observe(el);
-  return { el, pintar };
+  // Sin nada tocado ofrece lo que sigue: abrir el árbol ya deja algo por hacer.
+  id ??= siguiente;
+  if (!id) return [h('p.nota', 'Toca una rama para ver su pregunta.')];
+  const p = ix.vivas.get(id);
+  const estado = ix.estados.get(id);
+  const padre = ix.padreDe.get(id);
+  const hijas = ix.hijos(id);
+  return [
+    h('p.nota', id === siguiente ? 'La siguiente. ' : '', `${nombreTema(ctx, p.temaId)}. ${describirEstado(estado, hoy)}.`),
+    h('a.tuya', { href: `#/pregunta/${id}` }, p.texto),
+    h('div.fila',
+      h(`a.boton.${estaVencida(estado, hoy) || !estado ? 'principal' : 'secundario'}`, { href: `#/retomar/${id}` }, estado ? 'Explicarla' : 'Responder'),
+      h('a.boton.secundario', { href: `#/nueva/${id}` }, 'Nueva desde aquí')),
+    (padre || hijas.length > 0) && h('div.fila.caminos',
+      padre && h('button.texto', { type: 'button', onclick: () => dibujo.elegir(padre) }, 'Ir a su origen'),
+      hijas.length === 1 && h('button.texto', { type: 'button', onclick: () => dibujo.elegir(hijas[0]) }, 'Ir a la que salió'),
+      hijas.length > 1 && hijas.slice(0, 4).map((c, n) => h('button.texto', { type: 'button', onclick: () => dibujo.elegir(c), 'aria-label': ix.vivas.get(c).texto }, `Rama ${n + 1}`))),
+  ].filter(Boolean);
 }
 
 /** Deslizador del primer día a hoy, con un botón que recorre la historia solo. */
@@ -114,9 +119,9 @@ function lineaDeTiempo(ctx, dibujo) {
   const rotulo = h('p.nota', 'Así está hoy');
   const rango = h('input', { type: 'range', min: 0, max: fin, step: 'any', value: fin, 'aria-label': 'Momento del árbol' });
   const contar = (u) => {
-    const n = Math.round(u);
-    const cuantas = nacidas.filter((c) => c <= momentos[Math.max(0, n)]).length;
-    const texto = n >= fin ? 'Así está hoy' : `${fechaLarga(dia(momentos[Math.max(0, n)]))}: ${plural(cuantas, 'pregunta', 'preguntas')}`;
+    const n = Math.max(0, Math.round(u));
+    const cuantas = nacidas.filter((c) => c <= momentos[n]).length;
+    const texto = n >= fin ? 'Así está hoy' : `${fechaLarga(dia(momentos[n]))}: ${plural(cuantas, 'pregunta', 'preguntas')}`;
     if (rotulo.textContent !== texto) { rotulo.textContent = texto; rango.setAttribute('aria-valuetext', texto); }
   };
   const boton = h('button.secundario', {
@@ -124,6 +129,7 @@ function lineaDeTiempo(ctx, dibujo) {
     onclick: () => {
       if (dibujo.enMarcha()) { dibujo.parar(); boton.textContent = 'Ver crecer'; return; }
       boton.textContent = 'Pausar';
+      dibujo.verTodo();
       dibujo.animar(-1, Math.min(16000, 2500 + fin * 160), {
         alAvanzar: (u) => { rango.value = Math.max(0, u); contar(u); },
         alTerminar: () => { rango.value = fin; contar(fin); boton.textContent = 'Ver crecer'; },
