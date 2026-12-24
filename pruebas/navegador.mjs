@@ -11,7 +11,7 @@ const { chromium, devices } = createRequire(import.meta.url)('playwright');
 const PUERTO = 8123;
 const BASE = `http://localhost:${PUERTO}/preguntas/`; // subcarpeta, como en GitHub Pages
 let servidor = await servir(PUERTO, '/preguntas/');
-const navegador = await chromium.launch();
+const navegador = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
 const errores = [];
 const ajenas = [];
 
@@ -31,7 +31,7 @@ let hechos = 0;
 async function paso(nombre, fn) {
   try { await fn(); hechos++; console.log(`  bien  ${nombre}`); } catch (e) {
     console.log(`  MAL   ${nombre}\n${e.stack}`);
-    process.exitCode = 1;
+    process.exit(1); // los pasos dependen unos de otros
   }
 }
 const foto = (p, nombre) => process.env.CAPTURAS && p.screenshot({ path: `${process.env.CAPTURAS}/${nombre}.png` });
@@ -46,7 +46,7 @@ async function cerrarSesion(p, quede, siguiente) {
   await ve(p, 'Listo. Puedes cerrar la aplicación.');
 }
 
-const p = await abrirAparato({ ...devices['Pixel 7'], acceptDownloads: true }, '2026-03-02T19:00:00-05:00');
+const p = await abrirAparato({ ...devices['Pixel 7'], acceptDownloads: true, permissions: ['microphone'] }, '2026-03-02T19:00:00-05:00');
 let copia;
 
 await paso('primera vez: invita a escribir una pregunta propia', async () => {
@@ -71,6 +71,16 @@ await paso('responder de memoria y marcar dónde me trabé', async () => {
   await sinDesborde(p);
 });
 
+await paso('explicar en voz alta: graba, guarda y se puede oír', async () => {
+  await boton(p, 'Decirlo en voz alta').click();
+  await boton(p, /^Grabando 0:0/).waitFor();
+  await p.waitForTimeout(1500);
+  await foto(p, '02b-voz');
+  await boton(p, /^Grabando/).click();
+  await boton(p, /^Escuchar 0:0\d/).click();
+  await boton(p, /^Parar/).first().waitFor();
+});
+
 await paso('cerrar la app a mitad no pierde lo escrito', async () => {
   await p.getByLabel('Explícalo como si').press('End');
   await p.keyboard.type('y ya.');
@@ -86,6 +96,8 @@ await paso('revisar y calificar; cada botón dice cuándo vuelve', async () => {
   await ve(p, 'aquí me trabé: ¿Por qué no pide una prueba?');
   await p.getByLabel('Respuesta correcta').fill('ARP nació en 1982 (RFC 826) para redes de confianza: no autentica.');
   await ve(p, 'vuelve mañana');
+  await ve(p, /^No nombraste: .*autentica/);
+  await boton(p, /^Escuchar/).waitFor();
   await foto(p, '03-revisar');
   await p.getByRole('button', { name: /3\s*Bien/ }).click();
   await ve(p, 'Dos líneas y cierras');
@@ -105,7 +117,7 @@ await paso('el cierre es obligatorio, incluso al recargar', async () => {
   await foto(p, '04-cierre');
   await boton(p, 'Cerrar sesión').click();
   await ve(p, 'Listo. Puedes cerrar la aplicación.');
-  await p.waitForTimeout(2300);
+  await p.waitForTimeout(3000);
   await foto(p, '05-listo');
 });
 
@@ -148,6 +160,7 @@ await paso('el temporizador llega a cero sin interrumpir', async () => {
 await paso('repasar otra antes de cerrar: explica sin mirar y después compara', async () => {
   await boton(p, /repasar otra \(1 queda\)/).click();
   await p.getByRole('heading', { name: '¿Por qué ARP le cree a cualquiera?' }).waitFor();
+  await ve(p, 'Esta vez, con un ejemplo');
   assert.equal(await p.getByText('gritan en el salón').count(), 0, 'la explicación anterior no debe verse');
   await p.getByLabel('Explícalo como si').fill('ARP no tiene forma de comprobar quién responde.');
   await boton(p, 'Revisar').click();
@@ -193,12 +206,28 @@ await paso('árbol, línea de tiempo y búsqueda', async () => {
   await foto(p, '09-arbol');
   await sinDesborde(p);
   await p.getByRole('slider').fill('0');
-  assert.equal(await p.locator('.arbol li:not(.aun-no)').count(), 1);
+  await ve(p, /^2 de marzo.*: 1 pregunta$/);
   await boton(p, 'Ver crecer').click();
   await p.waitForFunction(() => document.querySelector('.crecer p').textContent === 'Así está hoy');
-  assert.equal(await p.locator('.arbol li:not(.aun-no)').count(), 5);
+  const caja = await p.locator('.paisaje').boundingBox();
+  await p.touchscreen.tap(caja.x + caja.width / 2, caja.y + caja.height - 24);
+  await p.locator('.pie a').waitFor();
+  await foto(p, '09b-arbol-toque');
   await p.getByPlaceholder('Buscar').fill('salon');
   assert.equal(await p.locator('.lista li').count(), 1, 'busca también dentro de las explicaciones');
+});
+
+await paso('el cuaderno reúne mis explicaciones y se descarga en Markdown', async () => {
+  await p.goto(`${BASE}#/cuaderno`);
+  await ve(p, /explicaciones en 1 capítulo/);
+  await foto(p, '09c-cuaderno');
+  await sinDesborde(p);
+  const [md] = await Promise.all([p.waitForEvent('download'), boton(p, 'Descargar para Obsidian').click()]);
+  const texto = readFileSync(await md.path(), 'utf8');
+  assert.match(texto, /## ¿Por qué ARP le cree a cualquiera\?/);
+  assert.doesNotMatch(texto, /\[¿1\?\]/);
+  await p.goto(`${BASE}#/arbol`);
+  await p.getByPlaceholder('Buscar').fill('salon');
 });
 
 await paso('borrar se puede deshacer', async () => {
@@ -214,7 +243,10 @@ await paso('exportar la copia', async () => {
   const [descarga] = await Promise.all([p.waitForEvent('download'), boton(p, 'Guardar copia').click()]);
   assert.equal(descarga.suggestedFilename(), 'preguntas-2026-03-19.json');
   copia = await descarga.path();
-  assert.equal(JSON.parse(readFileSync(copia, 'utf8')).datos.preguntas.length, 5);
+  const { datos } = JSON.parse(readFileSync(copia, 'utf8'));
+  assert.equal(datos.preguntas.length, 5);
+  assert.equal(datos.audios.length, 1);
+  assert.ok(datos.audios[0].datos.length > 1000);
   await foto(p, '10-ajustes');
   await sinDesborde(p);
   const [ics] = await Promise.all([p.waitForEvent('download'), boton(p, 'Llevarlo a mi calendario').click()]);
@@ -259,6 +291,11 @@ await paso('computador: combinar la copia del celular dos veces no duplica', asy
   await pc.goto(`${BASE}#/arbol`);
   await ve(pc, '7 preguntas');
   await foto(pc, '11-arbol-pc');
+  await pc.getByPlaceholder('Buscar').fill('ARP cree');
+  await pc.locator('.lista a').first().click();
+  await pc.getByText('Hoy toca repasarla').click();
+  await boton(pc, /^Escuchar/).click();
+  await boton(pc, /^Parar/).waitFor(); // la voz viajó dentro de la copia
   await pc.goto(BASE);
   await ve(pc, '¿Quién propuso OSI?');
   await foto(pc, '12-inicio-pc');
@@ -297,4 +334,4 @@ await paso('ningún error en consola y ninguna conexión a otro sitio', async ()
 await navegador.close();
 servidor.closeAllConnections();
 servidor.close();
-console.log(`${hechos} pasos bien${process.exitCode ? ', con fallos' : ''}.`);
+console.log(`${hechos} pasos bien.`);

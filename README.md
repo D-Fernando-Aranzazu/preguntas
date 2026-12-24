@@ -52,6 +52,14 @@ Luego abre <http://localhost:8080>.
 - Celular y computador no se sincronizan solos. Para juntarlos, guarda copia en uno, pásala al otro y elige **Combinar**: no duplica, y si editaste lo mismo en ambos gana lo más reciente.
 - Toda importación se puede deshacer desde Ajustes. Eso también revierte lo que hayas escrito después de importar.
 
+## Qué hay en cada pantalla
+
+- **Responder.** Escribe o toca **Decirlo en voz alta**. La grabación se queda en el aparato (unos 180 KB por minuto, máximo 5 minutos), no se transcribe y va incluida en la copia de seguridad.
+- **Repasar.** Cada vez que una pregunta vuelve, pide explicarla de otra forma: con un ejemplo, una comparación, sin palabras técnicas.
+- **Revisar.** Al pegar la respuesta correcta, muestra qué términos suyos no nombraste. Compara palabras, no significados: la calificación la pones tú.
+- **Árbol.** Cada pregunta es un nudo y cada nivel ganado, una hoja. Toca una para ver su pregunta, arrastra de lado para recorrerlas y usa **Ver crecer** para ver la historia.
+- **Cuaderno.** Tus últimas explicaciones ordenadas por capítulos. Se imprime o se descarga en Markdown, que abre Obsidian.
+
 ## Cómo decide qué toca
 
 | Calificación | Efecto | Si es la primera vez |
@@ -90,6 +98,11 @@ js/
   repaso.js       algoritmo de repaso (puro)
   cola.js         qué pregunta sigue (puro)
   ramas.js        forma del árbol (puro)
+  comparar.js     términos que faltaron (puro)
+  cuaderno.js     capítulos y Markdown (puro)
+  retos.js        una forma distinta de explicar en cada repaso
+  paisaje.js      dibujo animado del árbol
+  voz.js          grabar y escuchar
   respaldo.js     exportar, validar y combinar (puro)
   calendario.js   recordatorio .ics (puro)
   sesion.js       responder → revisar → cerrar

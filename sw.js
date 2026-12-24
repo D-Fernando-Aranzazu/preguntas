@@ -1,7 +1,7 @@
 // Service worker: guarda la aplicación completa para abrirla sin internet.
 // Las dos constantes las escribe `npm run sellar`; no se editan a mano.
 
-const VERSION = '16ded456bb';
+const VERSION = '3ae1cb34ca';
 const ARCHIVOS = [
   './',
   'manifest.webmanifest',
@@ -17,23 +17,29 @@ const ARCHIVOS = [
   'js/bd.js',
   'js/calendario.js',
   'js/cola.js',
+  'js/comparar.js',
+  'js/cuaderno.js',
   'js/dom.js',
   'js/fechas.js',
+  'js/paisaje.js',
   'js/palabras.js',
   'js/ramas.js',
   'js/repaso.js',
   'js/respaldo.js',
+  'js/retos.js',
   'js/sesion.js',
   'js/tema.js',
   'js/temporizador.js',
   'js/vistas/ajustes.js',
   'js/vistas/arbol.js',
   'js/vistas/comunes.js',
+  'js/vistas/cuaderno.js',
   'js/vistas/formulario.js',
   'js/vistas/inicio.js',
   'js/vistas/pregunta.js',
   'js/vistas/repasos.js',
   'js/vistas/sesion.js',
+  'js/voz.js',
 ];
 
 const CACHE = `preguntas-${VERSION}`;
