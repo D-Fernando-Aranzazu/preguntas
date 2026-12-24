@@ -2,6 +2,7 @@
 // bien aunque el celular duerma la app. No suena ni vibra al terminar.
 
 import { h } from './dom.js';
+import { mantenerEncendida } from './pantalla.js';
 import { MINUTOS } from './sesion.js';
 
 export function temporizador(fin) {
@@ -21,5 +22,6 @@ export function temporizador(fin) {
     if (!el.isConnected) clearInterval(reloj); else pintar();
   }, 500);
   pintar();
+  mantenerEncendida(() => el.isConnected && Date.now() < fin);
   return el;
 }
