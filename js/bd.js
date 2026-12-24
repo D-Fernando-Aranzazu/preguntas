@@ -1,0 +1,97 @@
+// Acceso a IndexedDB. Todo lo que se guarda pasa por aquí.
+
+const NOMBRE = 'preguntas';
+const VERSION = 1;
+export const ALMACENES = ['preguntas', 'intentos', 'sesiones', 'temas', 'ajustes'];
+
+const TEMAS_INICIALES = ['Redes', 'Ciberseguridad', 'Inglés', 'Filosofía', 'Soporte'];
+
+let conexion = null;
+
+function abrir() {
+  conexion ??= new Promise((cumplir, fallar) => {
+    const solicitud = indexedDB.open(NOMBRE, VERSION);
+    solicitud.onupgradeneeded = () => {
+      const bd = solicitud.result;
+      for (const a of ['preguntas', 'intentos', 'sesiones', 'temas']) bd.createObjectStore(a, { keyPath: 'id' });
+      bd.createObjectStore('ajustes', { keyPath: 'clave' });
+      // Copia automática previa a una importación, para poder deshacerla.
+      bd.createObjectStore('seguridad', { keyPath: 'clave' });
+      const temas = solicitud.transaction.objectStore('temas');
+      // Identificadores fijos: al combinar celular y computador no se duplican.
+      TEMAS_INICIALES.forEach((nombre, orden) => temas.put({
+        id: `tema-${orden}`, nombre, orden, modificada: 1, borrada: null,
+      }));
+    };
+    solicitud.onsuccess = () => {
+      const bd = solicitud.result;
+      bd.onversionchange = () => { bd.close(); conexion = null; };
+      bd.onclose = () => { conexion = null; };
+      cumplir(bd);
+    };
+    solicitud.onerror = () => { conexion = null; fallar(solicitud.error); };
+  });
+  return conexion;
+}
+
+/** Ejecuta `trabajo` en una transacción; se cumple solo cuando quedó escrita. */
+async function transaccion(almacenes, modo, trabajo) {
+  const bd = await abrir();
+  return new Promise((cumplir, fallar) => {
+    const tx = bd.transaction(almacenes, modo, { durability: 'strict' });
+    let resultado;
+    tx.oncomplete = () => cumplir(typeof resultado === 'function' ? resultado() : resultado);
+    tx.onabort = () => fallar(tx.error ?? new Error('No se pudo guardar.'));
+    resultado = trabajo((nombre) => tx.objectStore(nombre));
+  });
+}
+
+export function leerTodo() {
+  return transaccion(ALMACENES, 'readonly', (almacen) => {
+    const lecturas = ALMACENES.map((a) => [a, almacen(a).getAll()]);
+    return () => Object.fromEntries(lecturas.map(([a, s]) => [a, s.result]));
+  });
+}
+
+/**
+ * Guarda varios registros de una vez: o quedan todos o no queda ninguno.
+ * @param {Object<string, object[]>} cambios por ejemplo { preguntas: [p], ajustes: [a] }
+ * @param {string[]} quitarAjustes claves de ajustes que se eliminan
+ */
+export function guardar(cambios, quitarAjustes = []) {
+  const nombres = new Set(Object.keys(cambios));
+  if (quitarAjustes.length) nombres.add('ajustes');
+  return transaccion([...nombres], 'readwrite', (almacen) => {
+    for (const [a, registros] of Object.entries(cambios)) {
+      for (const r of registros) almacen(a).put(r);
+    }
+    for (const clave of quitarAjustes) almacen('ajustes').delete(clave);
+  });
+}
+
+export function guardarAjuste(clave, valor) {
+  return guardar({ ajustes: [{ clave, valor }] });
+}
+
+/** Cambia todos los datos y antes deja una copia de los actuales, en la misma transacción. */
+export function reemplazarTodo(datos, copiaActual) {
+  return transaccion([...ALMACENES, 'seguridad'], 'readwrite', (almacen) => {
+    if (copiaActual) almacen('seguridad').put({ clave: 'antesDeImportar', fecha: Date.now(), datos: copiaActual });
+    else almacen('seguridad').clear();
+    for (const a of ALMACENES) {
+      almacen(a).clear();
+      for (const r of datos[a]) almacen(a).put(r);
+    }
+  });
+}
+
+export function leerCopiaDeSeguridad() {
+  return transaccion(['seguridad'], 'readonly', (almacen) => {
+    const lectura = almacen('seguridad').get('antesDeImportar');
+    return () => lectura.result ?? null;
+  });
+}
+
+export const nuevoId = () => crypto.randomUUID?.()
+  // randomUUID solo existe en https o localhost; esto cubre pruebas por red local.
+  ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
