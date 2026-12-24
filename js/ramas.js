@@ -46,35 +46,138 @@ function formar(ix, raiz) {
   return { raiz, filas, columnas, actividad };
 }
 
+const APERTURA = 1.05; // cuánto se abre la copa hacia cada lado, en radianes (60°)
+
 /**
  * Coloca todos los árboles sobre un mismo suelo para dibujarlos enteros.
- * `x` se mide en ranuras y `y` en pisos (0 es el suelo). Cada rama se acomoda lo más
- * cerca posible del tronco sin pisar a otra, y las bajas quedan por fuera, como en
- * un árbol real.
+ *
+ * Primero reparte las ramas en ranuras sin que se pisen; después abre esas ranuras
+ * en abanico para formar la copa. Como el abanico conserva el orden, lo que no se
+ * cruzaba sigue sin cruzarse. `x` crece a la derecha, `y` hacia arriba y el suelo
+ * está en 0; `rumbo` es hacia dónde apunta la rama al llegar a ese nudo.
  */
 export function plantar(ix) {
   const nodos = [];
+  const parcelas = []; // el lugar de cada árbol, para poder acomodarlos en terrazas
   let suelo = 0;
   let alto = 0;
   const arboles = formarArboles(ix).sort((a, b) => ix.vivas.get(a.raiz).creada - ix.vivas.get(b.raiz).creada);
   for (const arbol of arboles) {
     const { xs, izq, der } = acomodar(arbol.filas);
-    const min = Math.min(...izq.values());
-    const max = Math.max(...der.values());
+    const lado = Math.max(1, -Math.min(...izq.values()), ...der.values());
+    const porRanura = Math.min(0.42, APERTURA / lado);
+    // Mientras más ramas, más alto el tronco y más largas las primeras: la copa respira.
+    const tronco = 1.4 + Math.min(2.6, lado * 0.17);
+    const vuelo = Math.min(5, (lado - 1) * 0.3);
+    const fase = azarDe(arbol.raiz) * 6.28;
     const base = nodos.length;
     const pisos = [];
     arbol.filas.forEach((f, n) => {
       pisos[n] = f.padre === null ? 0 : pisos[f.padre] + 1;
-      alto = Math.max(alto, pisos[n]);
+      const y = pisos[n];
+      const azar = azarDe(f.id);
+      const angulo = xs[n] * porRanura;
+      // Las ramas largas se comprimen un poco arriba y se enderezan buscando la luz.
+      const radio = y ** 0.93 + vuelo * (1 - Math.exp(-y * 0.8)) + (y ? (azar - 0.5) * 0.36 : 0);
+      const vaiven = Math.sin(y * 0.55 + fase) * Math.min(0.5, y * 0.16);
+      const px = Math.sin(angulo) * radio * 1.04 + vaiven;
+      const py = tronco + Math.cos(angulo) * radio + angulo * angulo * radio * 0.16;
       nodos.push({
-        id: f.id, x: suelo + xs[n] - min, y: pisos[n],
+        id: f.id, x: px, y: py, piso: y, azar,
         padre: f.padre === null ? null : base + f.padre,
         tronco: f.padre !== null && arbol.filas[f.padre].columna === f.columna,
+        raiz: base,
+        rumbo: angulo * 0.72 + Math.cos(y * 0.55 + fase) * 0.16,
       });
     });
-    suelo += max - min + 1.5;
+    const propios = nodos.slice(base);
+    airear(propios);
+    const min = propios.reduce((m, n) => Math.min(m, n.x), 0);
+    const max = propios.reduce((m, n) => Math.max(m, n.x), 0);
+    const cima = propios.reduce((m, n) => Math.max(m, n.y), 0);
+    for (const n of propios) { n.x += suelo - min; n.pie = suelo - min; n.parcela = parcelas.length; }
+    parcelas.push({ x: suelo, ancho: max - min, alto: cima });
+    alto = Math.max(alto, cima);
+    suelo += max - min + 1.4;
   }
-  return { nodos, ancho: Math.max(0, suelo - 1.5), alto };
+  return { nodos, parcelas, ancho: Math.max(0, suelo - 1.4), alto };
+}
+
+/**
+ * Reparte los árboles en terrazas para que se vean lo más grandes posible en un
+ * espacio de W × H. Devuelve la escala y, por parcela, su x y el fondo de su terraza.
+ */
+export function enTerrazas(parcelas, W, H, maxima) {
+  const SEPARA = 1.3; // entre árboles
+  const AIRE = 0.9; // sobre cada terraza
+  const total = parcelas.reduce((s, q) => s + q.ancho + SEPARA, 0);
+  const minimo = Math.max(...parcelas.map((q) => q.ancho));
+  let mejor = null;
+  for (let i = 0; i <= 40; i++) {
+    const tope = minimo + ((total - minimo) * i) / 40 + 1e-6;
+    const filas = [];
+    parcelas.forEach((q, n) => {
+      const f = filas.at(-1);
+      if (f && f.ancho + SEPARA + q.ancho <= tope) {
+        f.ancho += SEPARA + q.ancho;
+        f.alto = Math.max(f.alto, q.alto);
+        f.de.push(n);
+      } else filas.push({ ancho: q.ancho, alto: q.alto, de: [n] });
+    });
+    const ancho = Math.max(0.6, ...filas.map((f) => f.ancho));
+    const alto = filas.reduce((s, f) => s + f.alto + AIRE, 0);
+    const u = Math.min(maxima, W / ancho, H / alto);
+    // Ante el mismo tamaño se prefieren menos terrazas.
+    if (!mejor || u > mejor.u * 1.04 || (u > mejor.u * 0.96 && filas.length < mejor.filas.length)) mejor = { u, filas, alto };
+  }
+  const { u, filas, alto } = mejor;
+  const uy = Math.min(u * 1.22, maxima, H / alto);
+  const lugares = [];
+  let y = 0;
+  for (const f of filas) {
+    y += (f.alto + AIRE) * uy;
+    let x = (W - f.ancho * u) / 2;
+    for (const n of f.de) { lugares[n] = { x, y }; x += (parcelas[n].ancho + SEPARA) * u; }
+    f.y = y;
+  }
+  return { u, uy, lugares, suelos: filas.map((f) => f.y), alto: y };
+}
+
+/** Separa con suavidad los nudos que quedaron pegados, para poder verlos y tocarlos. */
+function airear(nodos, minimo = 0.55, vueltas = 14) {
+  for (let v = 0; v < vueltas; v++) {
+    const celdas = new Map();
+    for (const n of nodos) {
+      const clave = `${Math.floor(n.x / minimo)},${Math.floor(n.y / minimo)}`;
+      if (!celdas.has(clave)) celdas.set(clave, []);
+      celdas.get(clave).push(n);
+    }
+    for (const n of nodos) {
+      if (n.padre === null) continue;
+      const [cx, cy] = [Math.floor(n.x / minimo), Math.floor(n.y / minimo)];
+      for (let i = -1; i <= 1; i++) {
+        for (let j = -1; j <= 1; j++) {
+          for (const m of celdas.get(`${cx + i},${cy + j}`) ?? []) {
+            if (m === n) continue;
+            const [dx, dy] = [n.x - m.x || 0.001, n.y - m.y];
+            const d = Math.hypot(dx, dy);
+            if (d >= minimo) continue;
+            const empuje = ((minimo - d) / d) * 0.3;
+            n.x += dx * empuje;
+            n.y += dy * empuje * 0.6;
+          }
+        }
+      }
+    }
+  }
+}
+
+/** Número fijo entre 0 y 1 para cada pregunta: su árbol siempre sale igual. */
+export function azarDe(id) {
+  let n = 2166136261;
+  for (let i = 0; i < id.length; i++) n = Math.imul(n ^ id.charCodeAt(i), 16777619);
+  n ^= n >>> 15;
+  return (Math.imul(n, 2246822519) >>> 0) / 4294967296;
 }
 
 function acomodar(filas) {
