@@ -84,6 +84,7 @@ main {
   flex-direction: column;
 }
 main.sin-nav { padding-bottom: 1.5rem; }
+main.sin-nav:has(.barra-inferior) { padding-bottom: 0; }
 main:focus, h1:focus { outline: none; }
 
 h1, h2, h3, p { margin: 0; }
@@ -103,7 +104,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 
 /* Lo que escribes tú */
 .tuya { font-family: var(--tuya); line-height: 1.55; white-space: pre-wrap; }
-h1.tuya { font-size: 1.6rem; line-height: 1.3; font-weight: 500; white-space: normal; text-wrap: pretty; }
+h1.tuya { font-size: min(1.6rem, 9vw); line-height: 1.3; font-weight: 500; white-space: normal; text-wrap: pretty; hyphens: auto; }
 
 /* Botones */
 button, .boton {
@@ -195,13 +196,11 @@ nav a[aria-current] { color: var(--texto); font-weight: 600; box-shadow: inset 0
 
 /* Inicio: se apoya en el tronco de tu propio árbol */
 .inicio { flex: 1; display: flex; flex-direction: column; gap: 1.5rem; }
-.inicio .cuerpo { position: relative; flex: 1; padding-left: 2.6rem; display: flex; flex-direction: column; gap: 2.2rem; padding-top: 6vh; }
+.inicio .cuerpo { position: relative; flex: 1; padding-left: 2.6rem; display: flex; flex-direction: column; gap: 1.8rem; padding-top: 3vh; }
 .inicio svg { position: absolute; left: 0; top: 0; width: 2rem; height: 100%; overflow: visible; }
 .retomar { display: block; width: 100%; padding: 0; text-align: left; border-radius: .3rem; }
 .retomar .rotulo { display: block; color: var(--acento); font-weight: 600; margin-bottom: .3rem; }
-.retomar .tuya { display: block; font-size: 1.75rem; line-height: 1.28; font-weight: 500; text-wrap: pretty; }
-.retomar .quede { display: block; margin-top: .8rem; color: var(--tenue); font-family: var(--tuya); }
-.retomar .quede span { font-family: var(--app); }
+.retomar .tuya { display: block; hyphens: auto; font-size: min(1.75rem, 9.5vw); line-height: 1.28; font-weight: 500; text-wrap: pretty; }
 .diez { width: 100%; min-height: 5.5rem; font-size: 1.35rem; border-radius: 1.1rem; }
 
 /* Sesión */
@@ -211,17 +210,26 @@ nav a[aria-current] { color: var(--texto); font-weight: 600; box-shadow: inset 0
 .temporizador .riel { width: 7rem; height: 3px; background: var(--linea); border-radius: 3px; overflow: hidden; }
 .temporizador .barra { display: block; height: 100%; background: var(--acento); transform-origin: right; }
 .temporizador .nota { text-align: right; }
-.responder textarea { min-height: 38vh; min-height: 38svh; font-size: 1.1rem; }
+.campo.llena { flex: 1; }
+.campo.llena textarea { flex: 1 0 auto; min-height: 9rem; font-size: 1.1rem; }
+.campo.llena .fila { flex-wrap: nowrap; align-items: baseline; gap: 1rem; }
+.campo.llena label { font-weight: 600; }
+.campo.llena .nota { white-space: nowrap; color: var(--acento); }
+.quede { color: var(--tenue); font-family: var(--tuya); }
+.quede span { font-family: var(--app); }
 .barra-inferior {
   position: sticky;
   bottom: 0;
   display: flex;
+  flex-direction: column;
   gap: .7rem;
   background: var(--fondo);
-  padding: .8rem 0 calc(.8rem + env(safe-area-inset-bottom));
+  padding: .7rem 0 calc(.8rem + env(safe-area-inset-bottom));
   margin-top: auto;
 }
-.barra-inferior button { flex: 1; padding-inline: .6rem; }
+.herramientas { display: flex; gap: .5rem; overflow-x: auto; scrollbar-width: none; margin: -.3rem; padding: .3rem; }
+.herramientas .ficha { flex: 1 0 auto; justify-content: center; border-color: var(--borde); padding-inline: .6rem; }
+.ficha:disabled { color: var(--tenue); border-color: var(--linea); cursor: default; }
 .trabas li { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
 .traba { background: none; color: var(--acento); font-family: var(--app); font-size: .92em; border-bottom: 1px dashed currentColor; }
 
@@ -266,7 +274,17 @@ input[type=range] { width: 100%; accent-color: var(--acento); height: 2.75rem; m
 .lista a, .lista button.item { display: flex; gap: .8rem; align-items: baseline; width: 100%; padding: .85rem 0; text-align: left; text-decoration: none; border-radius: .3rem; }
 .lista .punto { align-self: flex-start; margin-top: .3rem; }
 
-section.ajuste { border-top: 1px solid var(--linea); padding-top: 1.4rem; }
+/* Ajustes: filas con su valor a la vista */
+.ajuste { border-top: 1px solid var(--linea); }
+.ajuste:last-child { border-bottom: 1px solid var(--linea); }
+.ajuste > summary { flex-direction: column; align-items: flex-start; justify-content: center; gap: .1rem; padding: .85rem 2rem .85rem 0; color: var(--texto); text-decoration: none; list-style: none; position: relative; }
+.ajuste > summary::-webkit-details-marker { display: none; }
+.ajuste > summary > span:first-child { font-weight: 600; }
+.ajuste > summary .nota { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+.ajuste > summary::after { content: ''; position: absolute; right: .4rem; top: 50%; width: .55rem; height: .55rem; border: solid var(--tenue); border-width: 0 2px 2px 0; transform: translateY(-70%) rotate(45deg); transition: transform .15s; }
+.ajuste[open] > summary::after { transform: translateY(-20%) rotate(225deg); }
+.ajuste[open] > summary .nota { display: none; }
+.ajuste > .pila { padding: .2rem 0 1.6rem; }
 
 dialog {
   width: min(36rem, calc(100% - 2rem));
@@ -312,7 +330,6 @@ dialog input, dialog textarea { background: var(--fondo) !important; }
   .corridas .ficha { flex: none; }
 }
 @media (max-width: 22rem) {
-    .barra-inferior { flex-wrap: wrap; }
   nav a { font-size: .8rem; }
 }
 
@@ -327,26 +344,46 @@ figure { margin: 0; display: flex; flex-direction: column; gap: .6rem; }
 .voz::before { content: ''; width: .7rem; height: .7rem; border-radius: 50%; border: 2px solid currentColor; flex: none; }
 .oir { font-variant-numeric: tabular-nums; }
 .oir::before { content: ''; display: inline-block; width: .7rem; height: .8rem; margin-right: .6rem; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
-.grabando { border-color: var(--acento); color: var(--acento); }
-.grabando::before { background: currentColor; }
+.sonando::before { clip-path: inset(8%); }
+.grabando { border-color: var(--acento) !important; color: var(--acento); }
+/* El punto crece con tu voz: se ve que el micrófono sí te oye */
+.grabando::before { background: currentColor; transform: scale(calc(.75 + var(--nivel, 0) * .95)); transition: transform .12s linear; }
 .clip { display: inline-flex; align-items: center; gap: .9rem; }
 .reto { border-left: 3px solid var(--acento); padding-left: .8rem; }
 .contraste { border-left: 3px solid var(--acento); padding-left: .8rem; }
 p.tuya.grande { font-size: 1.35rem; line-height: 1.35; font-weight: 500; }
 
-/* Cuaderno */
+/* Libro */
 .capitulo { display: flex; flex-direction: column; gap: 1.4rem; border-top: 1px solid var(--linea); padding-top: 1.8rem; }
 .capitulo h2.tuya { font-size: 1.45rem; line-height: 1.3; font-weight: 600; white-space: normal; }
 .capitulo h2 + .nota { margin-top: -1rem; }
 .capitulo h3.tuya { font-size: 1.12rem; line-height: 1.4; font-weight: 600; white-space: normal; }
 .capitulo h2 a, .capitulo h3 a { text-decoration: none; }
-.capitulo p.tuya { line-height: 1.7; }
+.capitulo .tuya { line-height: 1.7; }
+.capitulo .asomo { max-height: 3.6rem; overflow: hidden; mask-image: linear-gradient(#000 25%, transparent 96%); }
+.capitulo .asomo button { visibility: hidden; }
+
+/* Explicaciones por niveles: cada porqué cuelga del anterior, como una raíz */
+.porque { position: relative; margin-left: .4rem; padding: .7rem 0 0 1.2rem; border-left: 2px solid var(--rama); display: flex; flex-direction: column; gap: .15rem; }
+.porque::before { content: ''; position: absolute; left: -.36rem; top: 1.2rem; width: .6rem; height: .6rem; border-radius: 50%; background: var(--rama); }
+.porque .rotulo { font-family: var(--app); font-size: .85em; color: var(--tenue); }
+div.tuya:has(> .porque) { white-space: normal; }
+div.tuya:has(> .porque) div { white-space: pre-wrap; }
+.solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Al responder, el aviso sube para no tapar los botones de abajo */
+body:has(.barra-inferior) #avisos { bottom: calc(9rem + env(safe-area-inset-bottom)); }
+
+/* Cada pantalla entra con un fundido corto: acompaña el toque sin hacer esperar */
+@keyframes entrar { from { opacity: 0; } }
+main > * { animation: entrar .14s ease-out; }
 
 @media print {
   :root { --fondo: #fff; --texto: #000; --tenue: #444; --linea: #bbb; font-size: 11pt; }
   nav, #avisos, .no-imprimir, .oir, details:not([open]) { display: none !important; }
   body, main { padding: 0; display: block; max-width: none; }
   .capitulo { break-inside: auto; }
+  .capitulo .asomo { max-height: none; mask-image: none; }
   article { break-inside: avoid; }
 }
 

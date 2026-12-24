@@ -7,7 +7,10 @@ import { ir, irSinHistorial } from '../app.js';
 import { arranques, elegirPadre, estaCompleta } from './comunes.js';
 
 export function nueva(ctx, padreId) {
-  return h('div.pila.amplia', h('h1', 'Nueva pregunta'), formulario(ctx, { padreId }));
+  const campos = formulario(ctx, { padreId });
+  const vista = h('div.pila.amplia', h('h1', 'Nueva pregunta'), campos);
+  vista.alMostrar = campos.enfocar;
+  return vista;
 }
 
 export function editar(ctx, id) {
@@ -123,7 +126,7 @@ export function formulario(ctx, { p = null, padreId = null, primera = false } = 
     } finally { enCurso = false; }
   };
 
-  return h('form.pila.amplia', { onsubmit: (e) => { e.preventDefault(); enviar(primera); } },
+  const vista = h('form.pila.amplia', { onsubmit: (e) => { e.preventDefault(); enviar(primera); } },
     h('div.campo', h('label', { for: 'texto' }, primera ? 'Tu primera pregunta' : 'Pregunta'), texto, arranques(texto)),
     error,
     h('details', { open: Boolean(p || compartido) }, resumen, h('div.pila.amplia',
@@ -136,4 +139,7 @@ export function formulario(ctx, { p = null, padreId = null, primera = false } = 
         ? h('button.principal', { type: 'submit' }, 'Guardar y responder')
         : [h('button.principal', { type: 'submit' }, 'Guardar'),
           !ctx.sesion && h('button.secundario', { type: 'button', onclick: () => enviar(true) }, 'Guardar y responder ahora')]));
+  // Capturar una idea debe ser inmediato: el teclado ya listo.
+  vista.enfocar = () => { texto.focus(); texto.setSelectionRange(texto.value.length, texto.value.length); };
+  return vista;
 }

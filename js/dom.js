@@ -33,8 +33,11 @@ export function svg(etiqueta, atributos = {}, ...hijos) {
 export function areaDeTexto(atributos) {
   const area = h('textarea', { rows: 2, autocapitalize: 'sentences', spellcheck: 'true', ...atributos });
   const ajustar = () => {
+    // Se mide sin crecimiento flexible; si no, el campo nunca volvería a encogerse.
+    area.style.flex = 'none';
     area.style.height = 'auto';
     area.style.height = `${area.scrollHeight + area.offsetHeight - area.clientHeight}px`;
+    area.style.flex = '';
   };
   area.addEventListener('input', ajustar);
   area.ajustar = ajustar;

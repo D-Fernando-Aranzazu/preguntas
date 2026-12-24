@@ -62,6 +62,19 @@ async function refrescarTema() {
   window.aplicarTema(mapa.get('apariencia') ?? 'oscuro', mapa.get('letra') ?? 'normal');
 }
 
+// Qué filas estaban abiertas, para que guardar algo no las cierre.
+const abiertas = new Set();
+export const abrirFila = (titulo) => abiertas.add(titulo);
+
+/** Una fila de ajustes: título y valor actual a la vista; el detalle, al tocarla. */
+function fila(titulo, valor, ...contenido) {
+  const d = h('details.ajuste', { open: abiertas.has(titulo) },
+    h('summary', h('span', titulo), h('span.nota', valor)),
+    h('div.pila', contenido));
+  d.addEventListener('toggle', () => { if (d.open) abiertas.add(titulo); else abiertas.delete(titulo); });
+  return d;
+}
+
 export async function ajustes(ctx) {
   const previa = await leerCopiaDeSeguridad();
   const protegido = await navigator.storage?.persisted?.().catch(() => false);
@@ -76,27 +89,18 @@ export async function ajustes(ctx) {
     seccion = otra;
   };
   addEventListener('copia-escrita', refrescar);
-  return h('div.pila.amplia',
+  return h('div.pila',
     h('h1', 'Ajustes'),
-    respaldo(ctx, previa, protegido),
-    seccion,
-    momento(ctx),
-    temas(ctx),
-    apariencia(ctx),
-    sePuedeInstalar() && h('section.ajuste.pila', h('h2', 'Instalar'),
-      h('p', 'Queda como una aplicación más y abre sin internet.'),
-      h('button.secundario', { type: 'button', onclick: instalar }, 'Instalar en este aparato')),
-    acerca());
+    h('div', respaldo(ctx, previa, protegido), seccion, momento(ctx), temas(ctx), apariencia(ctx), acerca()),
+    sePuedeInstalar() && h('button.secundario', { type: 'button', onclick: instalar }, 'Instalar en este aparato'));
 }
 
 function respaldo(ctx, previa, protegido) {
   const ultimo = ctx.ajuste('ultimoRespaldo');
   const archivo = h('input', { type: 'file', accept: '.json,application/json', hidden: true, 'aria-label': 'Archivo de copia' });
   archivo.onchange = async () => { const [f] = archivo.files; archivo.value = ''; if (f) await importar(f); };
-  return h('section.pila',
-    h('h2', 'Copia de seguridad'),
+  return fila('Copia de seguridad', ultimo ? `Última: ${relativo(dia(ultimo), ctx.hoy)}` : 'Aún no hay ninguna',
     h('p', 'Tus preguntas viven solo en este aparato. La copia es un archivo con todo.'),
-    h('p.nota', ultimo ? `Última copia: ${relativo(dia(ultimo), ctx.hoy)}.` : 'Aún no has guardado ninguna copia.'),
     h('button.principal', { type: 'button', onclick: guardarCopia }, 'Guardar copia'),
     h('button.secundario', { type: 'button', onclick: () => archivo.click() }, 'Importar copia'), archivo,
     previa && diasEntre(dia(previa.fecha), ctx.hoy) < 30 && h('button.texto', {
@@ -120,7 +124,10 @@ function respaldo(ctx, previa, protegido) {
 
 /** Copia de salida a una carpeta del aparato, por ejemplo una que Syncthing sincroniza. */
 function copiaEnCarpeta(ctx, { estado, nombre, fecha, ajenos }) {
-  const seccion = (...hijos) => h('section.ajuste.pila', h('h2', 'Copia en una carpeta'), hijos);
+  const valor = {
+    'sin-carpeta': 'Sin elegir', 'al-dia': 'Al día', pendiente: 'Poniéndose al día', permiso: 'Atrasada', ajena: 'Necesita revisión', error: 'No se pudo escribir',
+  }[estado];
+  const seccion = (...hijos) => fila('Copia en una carpeta', valor, hijos);
   const explicacion = h('p', `Mantiene al día un archivo, ${NOMBRE_COPIA}, en una carpeta de este aparato. Sirve para sincronizarla con el computador.`);
   if (!puedeUsarCarpeta()) {
     return seccion(explicacion, h('p.nota', 'Este navegador no deja escribir en carpetas. En Android hace falta Chrome 132 o posterior. Mientras tanto usa «Guardar copia» y mueve el archivo a tu carpeta.'));
@@ -182,8 +189,7 @@ function momento(ctx) {
   const guardarMomento = () => guardarAjuste('momento', { cuando: cuando.value.trim(), hora: hora.value || '20:00' });
   cuando.onchange = guardarMomento;
   hora.onchange = guardarMomento;
-  return h('section.ajuste.pila',
-    h('h2', 'Mi momento'),
+  return fila('Mi momento', m.cuando ? `Cuando ${m.cuando}` : 'Sin definir',
     h('p', 'Esta aplicación no manda notificaciones. Ayuda más atarla a algo que ya haces cada día.'),
     h('div.campo', h('label', { for: 'cuando' }, 'Cuando…'), cuando),
     h('p.nota', '…abro Preguntas diez minutos.'),
@@ -204,8 +210,7 @@ function temas(ctx) {
   const usados = (id) => [...ctx.ix.vivas.values()].filter((p) => p.temaId === id).length;
   const nuevo = h('input', { type: 'text', maxlength: 40, placeholder: 'Tema nuevo', 'aria-label': 'Tema nuevo', autocomplete: 'off' });
   const guardarTema = async (t) => { await guardar({ temas: [{ ...t, modificada: Date.now() }] }); };
-  return h('section.ajuste.pila',
-    h('h2', 'Temas'),
+  return fila('Temas', ctx.ix.temas.map((t) => t.nombre).join(', '),
     h('ul.pila', ctx.ix.temas.map((t) => {
       const campo = h('input', { type: 'text', value: t.nombre, maxlength: 40, 'aria-label': `Nombre del tema ${t.nombre}` });
       campo.onchange = async () => {
@@ -250,16 +255,15 @@ function apariencia(ctx) {
       }), nombre))));
   const palabras = h('input', { type: 'checkbox', checked: ctx.ajuste('palabras', true) });
   palabras.onchange = () => guardarAjuste('palabras', palabras.checked);
-  return h('section.ajuste.pila',
-    h('h2', 'Apariencia'),
+  const nombres = { oscuro: 'Oscuro', claro: 'Claro', sistema: 'Como el aparato', normal: 'letra grande', grande: 'letra más grande', enorme: 'letra enorme' };
+  return fila('Apariencia', `${nombres[valores.apariencia]}, ${nombres[valores.letra]}`,
     grupo('apariencia', 'Color', [['oscuro', 'Oscuro'], ['claro', 'Claro'], ['sistema', 'Como el aparato']]),
     grupo('letra', 'Tamaño de letra', [['normal', 'Grande'], ['grande', 'Más grande'], ['enorme', 'Enorme']]),
     h('label.casilla', palabras, h('span', 'Mostrar el origen de una palabra al cerrar cada sesión')));
 }
 
 function acerca() {
-  return h('section.ajuste.pila',
-    h('h2', 'Cómo decide qué toca'),
+  return fila('Cómo decide qué toca', '1, 3, 7, 16 y 35 días',
     h('p', 'Según tu calificación, cada pregunta vuelve en 1, 3, 7, 16 o 35 días. Si te ausentas y al volver aún la sabes, ese tiempo cuenta a tu favor.'),
     h('p', '«Tengo 10 minutos» sirve la pregunta que dejaste. Si hoy ya respondiste una nueva, sirve un repaso.'),
     h('p.nota', 'Sin cuentas, sin rastreadores y sin conexión a ningún servidor.'));

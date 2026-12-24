@@ -6,6 +6,7 @@ import { pendiente, vencidas, abiertas } from '../cola.js';
 import { paisaje } from '../paisaje.js';
 import { DOMINIOS, estaVencida } from '../repaso.js';
 import { fechaLarga, dia } from '../fechas.js';
+import { profundidad } from '../porques.js';
 import { buscar, describirEstado, nombreTema, plural, punto } from './comunes.js';
 
 const MAX_LISTA = 60;
@@ -44,7 +45,16 @@ export function arbol(ctx) {
   ].filter(Boolean);
   let filtro = null;
 
-  const campo = h('input', { type: 'search', placeholder: 'Buscar en todo lo que has escrito', 'aria-label': 'Buscar en preguntas y explicaciones' });
+  const campo = h('input', { type: 'search', hidden: true, placeholder: 'Buscar en todo lo que has escrito', 'aria-label': 'Buscar en preguntas y explicaciones' });
+  // La búsqueda vive en un botón: casi siempre se viene a mirar el árbol, no a escribir.
+  const lupa = h('button.ficha', {
+    type: 'button', 'aria-expanded': 'false',
+    onclick: () => {
+      campo.hidden = !campo.hidden;
+      lupa.setAttribute('aria-expanded', String(!campo.hidden));
+      if (campo.hidden) { if (campo.value) { campo.value = ''; aplicar(); } } else campo.focus();
+    },
+  }, 'Buscar');
   const lista = h('ul.lista');
   const cuenta = h('summary');
   const plegable = h('details', cuenta, lista);
@@ -73,16 +83,17 @@ export function arbol(ctx) {
 
   const vista = h('div.pila',
     h('div.fila.entre',
-      h('h1', 'Tu árbol'), h('a.texto', { href: '#/cuaderno' }, 'Leer mi cuaderno')),
-    campo,
-    opciones.length > 2 && h('div.fichas.corridas', { role: 'radiogroup', 'aria-label': 'Qué resaltar' }, opciones.map(([nombre, cumple], n) => h('label.ficha',
+      h('h1', 'Tu árbol'), h('a.texto', { href: '#/libro' }, 'Leer mi libro')),
+    h('div.fichas.corridas', { role: 'group', 'aria-label': 'Buscar y resaltar' }, lupa, opciones.map(([nombre, cumple], n) => h('label.ficha',
       h('input', { type: 'radio', name: 'filtro', checked: n === 0, onchange: () => { filtro = cumple; aplicar(); } }), nombre))),
+    campo,
     marco, ficha,
     lineaDeTiempo(ctx, dibujo),
     plegable,
     h('details', h('summary', 'Qué significan las hojas'), h('div.pila.junta',
       h('p', 'Toca una rama para ver su pregunta; con dos dedos la acercas.'),
       h('p', 'Una yema cerrada es una pregunta sin responder. Con cada nivel que gana le sale otro par de hojas, y más claras. Cuando la dominas, da fruto.'),
+      h('p', 'Las raíces crecen hacia abajo con cada «¿Y por qué?» que respondes.'),
       h('ul.leyenda', DOMINIOS.map((nombre, n) => h('li', punto(n ? { nivel: n - 1 } : null), nombre))))));
   vista.alMostrar = aplicar;
   return vista;
@@ -98,8 +109,9 @@ function detalle(ctx, id, siguiente, dibujo) {
   const estado = ix.estados.get(id);
   const padre = ix.padreDe.get(id);
   const hijas = ix.hijos(id);
+  const hondo = Math.max(0, ...ix.intentos(id).map((i) => profundidad(i.texto)));
   return [
-    h('p.nota', id === siguiente ? 'La siguiente. ' : '', `${nombreTema(ctx, p.temaId)}. ${describirEstado(estado, hoy)}.`),
+    h('p.nota', id === siguiente ? 'La siguiente. ' : '', `${nombreTema(ctx, p.temaId)}. ${describirEstado(estado, hoy)}.${hondo > 0 ? ` Llegaste a ${plural(hondo, 'porqué', 'porqués')}.` : ''}`),
     h('a.tuya', { href: `#/pregunta/${id}` }, p.texto),
     h('div.fila',
       h(`a.boton.${estaVencida(estado, hoy) || !estado ? 'principal' : 'secundario'}`, { href: `#/retomar/${id}` }, estado ? 'Explicarla' : 'Responder'),

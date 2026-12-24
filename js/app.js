@@ -11,12 +11,12 @@ import { sesion, listo } from './vistas/sesion.js';
 import { nueva, editar } from './vistas/formulario.js';
 import { arbol } from './vistas/arbol.js';
 import { pregunta } from './vistas/pregunta.js';
-import { cuaderno } from './vistas/cuaderno.js';
+import { libro } from './vistas/libro.js';
 import { repasos } from './vistas/repasos.js';
 import { ajustes } from './vistas/ajustes.js';
 
-const RUTAS = { inicio, diez, retomar, sesion, listo, nueva, editar, arbol, cuaderno, pregunta, repasos, ajustes };
-const PESTANAS = { inicio: 'inicio', nueva: 'nueva', arbol: 'arbol', cuaderno: 'arbol', pregunta: 'arbol', ajustes: 'ajustes' };
+const RUTAS = { inicio, diez, retomar, sesion, listo, nueva, editar, arbol, libro, pregunta, repasos, ajustes };
+const PESTANAS = { inicio: 'inicio', nueva: 'nueva', arbol: 'arbol', libro: 'arbol', pregunta: 'arbol', ajustes: 'ajustes' };
 
 const vista = document.getElementById('vista');
 const nav = document.getElementById('navegacion');
@@ -67,7 +67,7 @@ export async function mostrar() {
 
     const enfocada = ruta === 'sesion' || ruta === 'listo';
     nav.hidden = enfocada;
-    vista.className = [enfocada && 'sin-nav', contenido.dataset.ancha && 'ancha'].filter(Boolean).join(' ');
+    vista.className = [enfocada && 'sin-nav', 'ancha' in contenido.dataset && 'ancha'].filter(Boolean).join(' ');
     vista.replaceChildren(contenido);
     for (const a of nav.children) {
       if (a.hash === `#/${PESTANAS[ruta]}`) a.setAttribute('aria-current', 'page');

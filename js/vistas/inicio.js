@@ -10,9 +10,11 @@ import { paisaje } from '../paisaje.js';
 import { indexar } from '../cola.js';
 import { irSinHistorial, ir } from '../app.js';
 import { formulario } from './formulario.js';
-import { guardarCopia } from './ajustes.js';
+import { abrirFila, guardarCopia } from './ajustes.js';
+import { dondeQuedaste } from './sesion.js';
 import { copiar, estadoDeCarpeta } from '../carpeta.js';
 import { avisar } from '../dom.js';
+import { PORQUE } from '../porques.js';
 import { plural } from './comunes.js';
 
 const DIAS_DE_AUSENCIA = 3;
@@ -25,18 +27,22 @@ export async function inicio(ctx) {
   const ultima = ix.sesiones.at(-1);
   const repasos = vencidas(ix, hoy).length;
 
+  const aMedias = sesion && hayRespuesta(sesion);
+
   return h('div.inicio',
+    h('h1.solo-lector', 'Inicio'),
     h('div.cuerpo',
       id && tronco(ix, id),
       saludo(ultima, hoy),
       id
-        ? h('button.retomar', { type: 'button', onclick: () => ir('retomar') },
-          h('span.rotulo', 'Retomar'),
-          h('span.tuya', ix.vivas.get(id).texto),
-          sesion && hayRespuesta(sesion)
-            ? h('span.quede', h('span', 'Dejaste la respuesta a medias. Está guardada.'))
-            : ultima?.dondeQuede && ultima.siguienteId === id && h('span.quede', h('span', 'Quedaste en: '), ultima.dondeQuede))
-        : h('div.pila', h('h1', 'No dejaste nada abierto'),
+        ? h('div.pila',
+          h('button.retomar', { type: 'button', onclick: () => ir('retomar') },
+            h('span.rotulo', 'Retomar'),
+            h('span.tuya', ix.vivas.get(id).texto)),
+          aMedias
+            ? h('p.tenue', 'Dejaste la respuesta a medias. Está guardada.')
+            : ultima?.siguienteId === id && dondeQuedaste(ultima))
+        : h('div.pila', h('h2', 'No dejaste nada abierto'),
           h('a.boton.secundario', { href: '#/nueva' }, 'Escribir una pregunta')),
       h('button.principal.diez', { type: 'button', onclick: () => ir('diez') }, 'Tengo 10 minutos'),
       repasos
@@ -83,7 +89,7 @@ function tronco(ix, id) {
 function bienvenida(ctx) {
   const muestra = paisaje(arbolDeEjemplo(), { clase: '.bajo' });
   const vista = h('div.pila.amplia',
-    h('figure', muestra.el, h('figcaption.nota', 'Un árbol de ejemplo. El tuyo crece con cada pregunta y echa hojas con cada una que domines.')),
+    h('figure', muestra.el, h('figcaption.nota', 'Un árbol de ejemplo. El tuyo echa ramas con cada pregunta, hojas con lo que dominas y raíces con cada porqué.')),
     h('div.pila.junta',
       h('h1', '¿Qué te has preguntado últimamente?'),
       h('p.tenue', 'Todo empieza con una pregunta tuya. Una sola basta para hoy.')),
@@ -100,6 +106,7 @@ function arbolDeEjemplo() {
   const preguntas = padres.map((p, i) => ({ id: `ejemplo${i}`, texto: '', padreId: p === null ? null : `ejemplo${p}`, creada: (i + 1) * 3 * DIA }));
   const intentos = preguntas.slice(0, -2).flatMap((p, i) => Array.from({ length: Math.max(1, 5 - Math.floor(i / 4)) }, (_, k) => ({
     id: `${i}-${k}`, preguntaId: p.id, fecha: p.creada + (k * (k + 9) + 1) * DIA, calificacion: (i + k) % 4 === 3 ? 2 : 4,
+    texto: `a${i % 4 === 0 ? `\n${PORQUE}\nb`.repeat(k + 1) : ''}`, // algunas con porqués, para que se vean raíces
   })));
   return indexar({ preguntas, intentos });
 }
@@ -108,7 +115,7 @@ function arbolDeEjemplo() {
 async function avisoDeCarpeta(ctx) {
   const { estado } = await estadoDeCarpeta(ctx);
   if (estado === 'ajena' || estado === 'error') {
-    return h('div.fila.entre', h('span.nota', 'La copia en tu carpeta necesita que la revises.'), h('a.texto', { href: '#/ajustes' }, 'Revisar'));
+    return h('div.fila.entre', h('span.nota', 'La copia en tu carpeta necesita que la revises.'), h('a.texto', { href: '#/ajustes', onclick: () => abrirFila('Copia en una carpeta') }, 'Revisar'));
   }
   return estado === 'permiso' ? h('div.fila.entre',
     h('span.nota', 'La copia en tu carpeta está atrasada.'),
@@ -124,7 +131,7 @@ function recordatorioDeCopia(ctx) {
   const dias = diasEntre(dia(desde), ctx.hoy);
   if (dias < DIAS_ENTRE_RESPALDOS) return null;
   return h('div.fila.entre',
-    h('span.nota', `Llevas ${dias} días sin guardar una copia.`),
+    h('span.nota', `Llevas ${dias} días sin copia.`),
     h('button.texto', { type: 'button', onclick: () => guardarCopia() }, 'Guardar copia'));
 }
 

@@ -1,14 +1,15 @@
 // Los tres pasos de una sesión (responder, revisar, cerrar) y la despedida.
 
-import { h, areaDeTexto, avisar, dialogo, guardarPronto, guardarYa } from '../dom.js';
-import { guardar, borrarAudio, nuevoId } from '../bd.js';
+import { h, areaDeTexto, dialogo, guardarPronto, guardarYa } from '../dom.js';
 import { vencidas, abiertas, buscarIgual } from '../cola.js';
 import { DOMINIOS, estadoDeRepaso, previsiones, dominio, estaVencida } from '../repaso.js';
 import { faltantes } from '../comparar.js';
 import { retoPara } from '../retos.js';
 import { paisaje } from '../paisaje.js';
 import { pedirPermiso } from '../carpeta.js';
-import { MAX_SEGUNDOS, duracion, grabar, puedeGrabar, reproductor } from '../voz.js';
+import { MAX_MENSAJE, MAX_SEGUNDOS, reproductor } from '../voz.js';
+import { cavar, porqueAbierto, profundidad } from '../porques.js';
+import { panelDeVoz } from './voz.js';
 import { relativo } from '../fechas.js';
 import { persistir, pasarARevisar, cambiarPaso, calificar, parar, siguientePropuesta, cerrar, empezar, hayRespuesta } from '../sesion.js';
 import { temporizador } from '../temporizador.js';
@@ -54,9 +55,25 @@ function responder(ctx, s) {
   const area = areaDeTexto({ id: 'respuesta', value: s.texto });
   const lista = h('ul.trabas.nota');
   const avanzar = h('button.principal', { type: 'button' });
-  const rotular = () => { avanzar.textContent = hayRespuesta(s) ? 'Revisar' : 'Todavía no lo sé'; };
-  s.audios ??= [];
-  const voz = panelDeVoz(s, rotular);
+  const porque = h('button.ficha', { type: 'button' }, '¿Y por qué?');
+  const hondura = h('span.nota');
+  const rotular = () => {
+    avanzar.textContent = hayRespuesta(s) ? 'Revisar' : 'Todavía no lo sé';
+    // Sin una primera respuesta no hay de qué preguntar por qué.
+    porque.disabled = !s.texto.trim();
+    const n = profundidad(s.texto);
+    hondura.textContent = n ? plural(n, 'porqué', 'porqués') : '';
+  };
+  const voz = panelDeVoz(s, { clave: 'audios', rotulo: 'Hablar', otraVez: 'Hablar más', maximo: MAX_SEGUNDOS, alCambiar: rotular });
+
+  // Baja un nivel: abre un porqué al final y deja ahí el cursor. Si no hay respuesta,
+  // el hueco queda a la vista y al cerrar se propone como la siguiente pregunta.
+  porque.onclick = () => {
+    escribir(area, cavar(area.value));
+    area.focus();
+    area.setSelectionRange(area.value.length, area.value.length);
+    porque.scrollIntoView({ block: 'nearest' });
+  };
 
   area.addEventListener('input', () => { s.texto = area.value; rotular(); autoguardar(s); });
 
@@ -109,15 +126,16 @@ function responder(ctx, s) {
     h('h1.tuya', p.texto),
     previos.length
       ? h('div.pila.junta', h('p.nota', `La explicaste ${diaDe(previos.at(-1).fecha)}. Hazlo sin mirar; al terminar verás las dos.`), h('p.reto', retoPara(previos.length)))
-      : ultima?.siguienteId === p.id && ultima.dondeQuede && h('p.nota', 'Quedaste en: ', h('span.tuya', ultima.dondeQuede)),
+      : ultima?.siguienteId === p.id && dondeQuedaste(ultima),
     !previos.length && delPadre && hayRespuesta(delPadre) && h('details',
       h('summary', 'Lo que explicaste en la pregunta anterior'),
       h('div.bloque', h('p.nota', ctx.ix.vivas.get(padre).texto), explicacion(delPadre))),
-    h('div.campo', h('label', { for: 'respuesta' }, 'Explícalo como si se lo contaras a un niño de 8 años'), area),
-    voz.el,
+    h('div.campo.llena', h('div.fila.entre', h('label', { for: 'respuesta' }, 'Explícalo como si se lo contaras a un niño de 8 años'), hondura), area),
+    voz.clips,
     lista,
     h('div.barra-inferior',
-      h('button.secundario', { type: 'button', onclick: marcar }, 'Me trabé aquí'), avanzar));
+      h('div.herramientas', voz.boton, porque, h('button.ficha', { type: 'button', onclick: marcar }, 'Me trabé aquí')),
+      avanzar));
   vista.style.flex = '1';
   vista.alMostrar = () => {
     // En el celular el teclado taparía la pregunta; ahí se toca el campo cuando se quiera.
@@ -126,69 +144,13 @@ function responder(ctx, s) {
   return conAtajo(vista, seguir);
 }
 
-/** Grabarse explicando. Cada grabación se guarda apenas termina. */
-function panelDeVoz(s, alCambiar) {
-  const clips = h('div.fila');
-  const boton = h('button.secundario.voz', { type: 'button' }, 'Decirlo en voz alta');
-  const el = h('div.pila.junta', { hidden: !puedeGrabar() && !s.audios.length }, clips, boton);
-  boton.hidden = !puedeGrabar();
-  let activa = null;
-  let reloj = 0;
-  let guardando = null;
-
-  const pintar = () => clips.replaceChildren(...s.audios.map((a) => h('span.clip', reproductor(a), h('button.texto', {
-    type: 'button', 'aria-label': `Quitar la grabación de ${duracion(a.segundos)}`,
-    onclick: async () => {
-      s.audios = s.audios.filter((x) => x.id !== a.id);
-      await persistir(s);
-      await borrarAudio(a.id);
-      pintar();
-      alCambiar();
-    },
-  }, 'Quitar'))));
-
-  const terminar = () => {
-    if (!activa) return guardando;
-    const grabacion = activa;
-    activa = null;
-    clearInterval(reloj);
-    guardando = (async () => {
-      const { blob, segundos } = await grabacion.detener();
-      boton.textContent = 'Decir algo más';
-      boton.classList.remove('grabando');
-      if (!blob.size) return;
-      const id = nuevoId();
-      s.audios = [...s.audios, { id, segundos }];
-      await guardar({ audios: [{ id, blob, segundos, modificada: Date.now() }], ajustes: [{ clave: 'sesionActiva', valor: s }] });
-      pintar();
-      alCambiar();
-    })();
-    return guardando;
-  };
-
-  boton.onclick = unaVez(async () => {
-    if (activa) { await terminar(); return; }
-    try {
-      activa = await grabar();
-    } catch (error) {
-      avisar(error.name === 'NotAllowedError'
-        ? 'El micrófono está bloqueado para esta aplicación. Actívalo en los permisos del sitio.'
-        : 'No se encontró un micrófono disponible.');
-      return;
-    }
-    boton.classList.add('grabando');
-    const latir = () => {
-      if (!activa) return;
-      const t = activa.transcurrido();
-      boton.textContent = `Grabando ${duracion(t)}. Tocar para terminar`;
-      // Salir de la pantalla, ocultar la app o llegar al tope también guardan.
-      if (!boton.isConnected || document.hidden || t >= MAX_SEGUNDOS) terminar();
-    };
-    latir();
-    reloj = setInterval(latir, 400);
-  });
-  pintar();
-  return { el, terminar: async () => { await terminar(); } };
+/** La pista del cierre anterior: escrita, en tu propia voz o ambas. */
+export function dondeQuedaste(ultima) {
+  const mensaje = ultima.audios?.[0];
+  if (!ultima.dondeQuede && !mensaje) return null;
+  return h('div.pila.junta',
+    ultima.dondeQuede && h('p.quede', h('span', 'Quedaste en: '), ultima.dondeQuede),
+    mensaje && h('div', reproductor(mensaje, 'Oír lo que te dejaste dicho')));
 }
 
 // ------------------------------------------------------------------ 2. Revisar
@@ -257,15 +219,27 @@ function cierre(ctx, s) {
   const casilla = h('label.casilla', enlazar, h('span', 'Sale de la pregunta que acabo de trabajar'));
   const error = h('p.error', { hidden: true, role: 'alert' });
 
-  const refrescar = () => { casilla.hidden = !siguiente.value.trim() || Boolean(buscarIgual(ctx.ix, siguiente.value)); };
+  // Un minuto basta: es una pista, no otra explicación.
+  const mensaje = panelDeVoz(s, {
+    clave: 'mensaje', rotulo: 'O dímelo en voz alta', maximo: MAX_MENSAJE, clase: 'secundario', alCambiar: () => { error.hidden = true; },
+  });
+  const abierto = porqueAbierto(s.texto);
+
+  const comienzos = arranques(siguiente);
+  const refrescar = () => {
+    const texto = siguiente.value.trim();
+    casilla.hidden = !texto || Boolean(buscarIgual(ctx.ix, texto));
+    comienzos.hidden = Boolean(texto); // ya no hacen falta: el botón de cerrar queda más cerca
+  };
   quede.addEventListener('input', () => { s.dondeQuede = quede.value; error.hidden = true; autoguardar(s); });
   siguiente.addEventListener('input', () => { s.siguiente = siguiente.value; error.hidden = true; refrescar(); autoguardar(s); });
   enlazar.onchange = () => { s.enlazar = enlazar.checked; autoguardar(s); };
   refrescar();
 
   const terminar = unaVez(async () => {
-    const falla = !s.dondeQuede.trim()
-      ? [quede, 'Falta «Dónde quedé». Media frase alcanza: es la pista para volver.']
+    await mensaje.terminar();
+    const falla = !s.dondeQuede.trim() && !s.mensaje.length
+      ? [quede, 'Falta «Dónde quedé». Media frase, escrita o hablada, alcanza: es la pista para volver.']
       : !estaCompleta(s.siguiente) && [siguiente, 'Falta la siguiente pregunta. Es lo primero que verás al volver.'];
     if (falla) {
       error.textContent = falla[1];
@@ -292,13 +266,16 @@ function cierre(ctx, s) {
         : h('button.texto', { type: 'button', onclick: unaVez(async () => { await cambiarPaso(s, 'responder'); await mostrar(); }) }, 'Seguir respondiendo'),
       temporizador(s.finTemporizador)),
     h('div.pila.junta', h('h1', 'Dos líneas y cierras'), h('p.tenue', 'Se las dejas a quien va a volver: tú.')),
-    h('div.campo', h('label', { for: 'quede' }, 'Dónde quedé'), quede),
+    h('div.campo', h('label', { for: 'quede' }, 'Dónde quedé'), quede, mensaje.boton, mensaje.clips),
     h('div.campo', h('label', { for: 'siguiente' }, 'Siguiente pregunta'),
       heredada && h('p.nota', 'Es la que tenías abierta. Déjala o escribe otra.'),
+      !heredada && abierto && s.siguiente === abierto && h('p.nota', 'Hasta ahí llegaron tus porqués. Cámbiala si no suena como tuya.'),
       siguiente, casilla),
+    heredada && abierto && !buscarIgual(ctx.ix, abierto) && h('div.pila.junta', h('p.nota', 'Hasta aquí llegaron tus porqués. Puede ser la siguiente:'),
+      h('div.fichas', h('button.ficha', { type: 'button', onclick: () => usar(abierto) }, abierto))),
     notas.length > 0 && h('div.pila.junta', h('p.nota', 'Lo que te trabó puede ser la siguiente:'),
       h('div.fichas', notas.map((t) => h('button.ficha', { type: 'button', onclick: () => usar(t.nota) }, t.nota)))),
-    arranques(siguiente),
+    comienzos,
     otras.length > 0 && h('details', h('summary', 'Elegir una que ya tienes abierta'),
       h('div.fichas', otras.map((id) => ctx.ix.vivas.get(id).texto).map((t) => h('button.ficha', { type: 'button', onclick: () => usar(t) }, t)))),
     error,
@@ -306,6 +283,7 @@ function cierre(ctx, s) {
     s.intentoId && quedan.length > 0 && h('button.texto', {
       type: 'button',
       onclick: unaVez(async () => {
+        await mensaje.terminar();
         await guardarYa();
         // Misma sesión, otra pregunta: el cierre se hace una sola vez, al final.
         s.paso = 'responder';
@@ -330,7 +308,8 @@ export function listo(ctx) {
     const intentos = ctx.ix.intentos(id);
     const antes = dominio(estadoDeRepaso(intentos.filter((i) => i.sesionId !== ultima.id)));
     const estado = ctx.ix.estados.get(id);
-    return { p: ctx.ix.vivas.get(id), estado, subio: dominio(estado) > antes && antes > 0 };
+    const dichos = intentos.filter((i) => i.sesionId === ultima.id).at(-1);
+    return { p: ctx.ix.vivas.get(id), hondo: profundidad(dichos?.texto ?? ''), estado, subio: dominio(estado) > antes && antes > 0 };
   }).filter(({ estado }) => estado && !estaVencida(estado, ctx.hoy));
 
   // El árbol crece delante de ti: solo lo que cambió en esta sesión.
@@ -343,8 +322,9 @@ export function listo(ctx) {
     arbol.el,
     h('div.pila.junta', h('p.tenue', 'Cuando vuelvas te espera:'), h('p.tuya.grande', siguiente.texto)),
     trabajadas.length > 0 && h('ul.pila.junta.nota',
-      trabajadas.map(({ p, estado, subio }) => h('li', `«${p.texto}» ${subio ? `subió a ${DOMINIOS[dominio(estado)].toLowerCase()} y ` : ''}vuelve ${relativo(estado.vence, ctx.hoy)}.`)),
-      total > 1 && h('li', `Ya llevas ${total} explicaciones en `, h('a', { href: '#/cuaderno' }, 'tu cuaderno'), '.')),
+      trabajadas.map(({ p, estado, subio, hondo }) => h('li', `«${p.texto}» ${subio ? `subió a ${DOMINIOS[dominio(estado)].toLowerCase()} y ` : ''}vuelve ${relativo(estado.vence, ctx.hoy)}.`
+        + (hondo > 1 ? ` Bajaste ${hondo} porqués seguidos.` : ''))),
+      total > 1 && h('li', `Ya llevas ${total} explicaciones en `, h('a', { href: '#/libro' }, 'tu libro'), '.')),
     ctx.ajuste('palabras', true) && h('div.pila.junta.palabra', h('h2', palabra), h('p', origen),
       h('a.texto', { href: '#/nueva' }, 'Me dejó una pregunta')),
     h('div.fila',

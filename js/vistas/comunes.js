@@ -2,6 +2,7 @@
 
 import { h, svg, dialogo } from '../dom.js';
 import { reproductor } from '../voz.js';
+import { PORQUE, niveles } from '../porques.js';
 import { DOMINIOS, dominio } from '../repaso.js';
 import { relativo, dia } from '../fechas.js';
 
@@ -42,18 +43,23 @@ export function estaCompleta(texto) {
   return !ARRANQUES.some(([, i]) => limpio.replace(/[?\s]+$/, '') === i.trim());
 }
 
-/** Texto con las marcas [¿1?] resaltadas junto a la nota de cada atasco. */
+/** Una explicación escrita: por niveles si tiene porqués, y con los atascos resaltados. */
 export function conTrabas(texto, trabas = []) {
   const notas = new Map(trabas.map((t) => [t.n, t.nota]));
   const usadas = new Set();
-  const partes = texto.split(/(\[¿\d+\?\])/).map((parte) => {
+  const marcar = (trozo) => trozo.split(/(\[¿\d+\?\])/).map((parte) => {
     const n = Number(parte.match(/^\[¿(\d+)\?\]$/)?.[1]);
     if (!notas.has(n)) return parte;
     usadas.add(n);
     return h('mark.traba', `aquí me trabé${notas.get(n) ? `: ${notas.get(n)}` : ''}`);
   });
+  const [respuesta, ...porques] = niveles(texto);
+  const cuerpo = porques.length
+    ? [respuesta && h('div', marcar(respuesta)), porques.map((q) => h('div.porque', h('span.rotulo', PORQUE),
+      q ? h('div', marcar(q)) : h('span.tenue', 'Hasta aquí llegué.')))]
+    : marcar(texto);
   const sueltas = trabas.filter((t) => !usadas.has(t.n) && t.nota);
-  return h('div.tuya', partes, sueltas.map((t) => h('div', h('mark.traba', `me trabé: ${t.nota}`))));
+  return h('div.tuya', cuerpo, sueltas.map((t) => h('div', h('mark.traba', `me trabé: ${t.nota}`))));
 }
 
 /** Una explicación tal como se dio: escrita, hablada o ambas. */
@@ -61,7 +67,7 @@ export function explicacion({ texto, trabas = [], audios = [] }, siVacia) {
   if (!texto.trim() && !audios.length && !trabas.length) return h('p.tenue', siVacia);
   return h('div.pila.junta',
     (texto.trim() || trabas.length > 0) && conTrabas(texto, trabas),
-    audios.length > 0 && h('div.fila', audios.map(reproductor)));
+    audios.length > 0 && h('div.fila', audios.map((a) => reproductor(a))));
 }
 
 export function punto(estado) {
