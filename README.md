@@ -1,0 +1,111 @@
+# Preguntas
+
+Aplicación personal para estudiar a partir de preguntas propias y, sobre todo, para **retomar** después de una pausa. Funciona en Android y en el computador, sin internet después de la primera carga. No tiene cuentas, anuncios, IA ni rastreadores.
+
+## Publicarla gratis en GitHub Pages
+
+Instalar una aplicación web exige que esté en una dirección `https`. GitHub Pages la da gratis.
+
+1. Entra a <https://github.com/new>, ponle de nombre `preguntas`, elige **Public** y crea el repositorio.
+2. Toca **uploading an existing file** y arrastra **el contenido** de esta carpeta (que `index.html` quede en la raíz, no dentro de otra carpeta). Confirma con **Commit changes**.
+3. Ve a **Settings → Pages**. En *Source* deja **Deploy from a branch**, elige la rama `main`, la carpeta `/ (root)` y guarda.
+4. En uno o dos minutos queda en `https://TU-USUARIO.github.io/preguntas/`.
+
+El repositorio público contiene solo el programa. Tus preguntas nunca salen de tu aparato.
+
+Con terminal:
+
+```bash
+git remote add origin https://github.com/TU-USUARIO/preguntas.git
+git push -u origin main
+```
+
+## Instalarla en Android
+
+1. Abre la dirección en **Chrome**.
+2. Menú **⋮ → Añadir a pantalla de inicio → Instalar**. También aparece un botón **Instalar en este aparato** en Ajustes y al cerrar una sesión.
+3. Ábrela una vez con internet. Desde ahí funciona en modo avión.
+
+Si usas un launcher minimalista:
+
+- Instalada, aparece en la lista como cualquier aplicación. Ponla entre tus favoritas.
+- Mantenerla presionada ofrece **Tengo 10 minutos** y **Nueva pregunta**, si tu launcher muestra accesos directos.
+- En **Compartir**, desde el navegador u otra aplicación, elige **Preguntas**: guarda el enlace como fuente y te pide la pregunta.
+
+En el computador: Chrome o Edge muestran un icono de instalar en la barra de direcciones.
+
+## Probarla en el computador sin publicarla
+
+Abrir `index.html` con doble clic no sirve: el navegador bloquea los módulos. Hace falta un servidor local:
+
+```bash
+npm run servir              # con Node 20 o superior; no instala nada
+python3 -m http.server 8080 # o con Python
+```
+
+Luego abre <http://localhost:8080>.
+
+## No perder nada
+
+- Los datos viven en IndexedDB, **en cada aparato por separado**. Borrar los datos del navegador o desinstalar puede eliminarlos.
+- **Ajustes → Guardar copia** descarga un JSON con todo. A los 7 días sin copia, el inicio lo recuerda en una línea.
+- Celular y computador no se sincronizan solos. Para juntarlos, guarda copia en uno, pásala al otro y elige **Combinar**: no duplica, y si editaste lo mismo en ambos gana lo más reciente.
+- Toda importación se puede deshacer desde Ajustes. Eso también revierte lo que hayas escrito después de importar.
+
+## Cómo decide qué toca
+
+| Calificación | Efecto | Si es la primera vez |
+|---|---|---|
+| 1 No lo sabía | vuelve al primer escalón | 1 día |
+| 2 A medias | baja un escalón | 1 día |
+| 3 Bien | sube un escalón | 3 días |
+| 4 Lo expliqué perfecto | sube dos escalones | 7 días |
+
+Escalones: 1, 3, 7, 16 y 35 días. Además:
+
+- **Volver tarde cuenta a favor.** Si tocaba a los 3 días, volviste a los 20 y la sabías, ya superaste el escalón de 16.
+- **Repasar antes de tiempo no sube el nivel**, porque recordar algo reciente demuestra poco.
+- El nivel no se guarda: se calcula del historial. Por eso combinar copias no lo daña.
+
+**Tengo 10 minutos** sirve primero la pregunta pendiente. Como cada cierre deja una nueva, los repasos nunca saldrían; por eso, si hoy ya respondiste una pregunta por primera vez, sirve el repaso más atrasado.
+
+## Por qué está hecha así
+
+| Decisión | Apoyo |
+|---|---|
+| Responder de memoria antes de mirar; repasos espaciados; explicar con palabras propias | Dunlosky et al. (2013), *Improving Students' Learning With Effective Learning Techniques*. Práctica de recuperación y distribuida: utilidad alta. Autoexplicación: moderada. |
+| Cerrar siempre con una pregunta abierta | [Ghibellini y Meier (2025)](https://doi.org/10.1057/s41599-025-05000-w): hay una tendencia general a **retomar** lo interrumpido. El mismo metaanálisis no encontró que lo inconcluso se **recuerde** mejor; por eso existe «Dónde quedé». |
+| «Mi momento»: cuando pase X, abro la aplicación | [Gollwitzer y Sheeran (2006)](https://doi.org/10.1016/S0065-2601(06)38002-1): los planes de ese tipo ayudan a cumplir metas (d = 0,65 en 94 estudios). |
+| Sin rachas, puntos ni avisos | Decisión de diseño: una racha rota castiga justo el momento en que más importa volver. |
+
+## Código
+
+Sin dependencias ni compilación.
+
+```
+index.html, manifest.webmanifest, sw.js
+css/estilos.css
+js/
+  app.js          arranque, rutas, instalación
+  repaso.js       algoritmo de repaso (puro)
+  cola.js         qué pregunta sigue (puro)
+  ramas.js        forma del árbol (puro)
+  respaldo.js     exportar, validar y combinar (puro)
+  calendario.js   recordatorio .ics (puro)
+  sesion.js       responder → revisar → cerrar
+  bd.js           IndexedDB
+  dom.js, fechas.js, temporizador.js, palabras.js, tema.js
+  vistas/         una por pantalla
+pruebas/          algoritmo, cola, árbol, respaldo y recorrido en navegador
+herramientas/     servidor local y sellado de versión
+```
+
+```bash
+npm test            # pruebas de la lógica, sin instalar nada
+npm run navegador   # recorrido completo en Chromium; necesita Playwright
+npm run sellar      # obligatorio tras cambiar un archivo de la aplicación
+```
+
+`sellar` actualiza en `sw.js` la lista de archivos y la versión. Sin eso, los aparatos con la aplicación instalada no reciben el cambio; `npm test` avisa si se te olvidó.
+
+Tipografías: Atkinson Hyperlegible Next (Braille Institute) y Literata, ambas con licencia SIL OFL, incluidas en `fuentes/`.
