@@ -249,6 +249,7 @@ details summary { cursor: pointer; min-height: 2.75rem; display: flex; align-ite
 .n0 { fill: var(--fondo); stroke: var(--borde); stroke-width: 2; }
 .n1 { fill: var(--d1); stroke: var(--borde); } .n2 { fill: var(--d2); } .n3 { fill: var(--d3); }
 .n4 { fill: var(--d4); } .n5 { fill: var(--d5); }
+.sigue { fill: none; stroke: var(--acento); stroke-width: 2; } /* la yema del inicio */
 .leyenda { display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; font-size: .85rem; color: var(--tenue); }
 .leyenda li { display: flex; align-items: center; gap: .45rem; }
 .leyenda svg, .punto { width: 1rem; height: 1rem; flex: none; }
