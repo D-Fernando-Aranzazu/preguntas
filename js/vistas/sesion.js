@@ -1,14 +1,19 @@
 // Los tres pasos de una sesión (responder, revisar, cerrar) y la despedida.
 
-import { h, svg, areaDeTexto, dialogo, guardarPronto, guardarYa } from '../dom.js';
-import { vencidas, camino, abiertas, buscarIgual } from '../cola.js';
-import { estadoDeRepaso, previsiones, dominio, estaVencida } from '../repaso.js';
+import { h, areaDeTexto, avisar, dialogo, guardarPronto, guardarYa } from '../dom.js';
+import { guardar, borrarAudio, nuevoId } from '../bd.js';
+import { vencidas, abiertas, buscarIgual } from '../cola.js';
+import { DOMINIOS, estadoDeRepaso, previsiones, dominio, estaVencida } from '../repaso.js';
+import { faltantes } from '../comparar.js';
+import { retoPara } from '../retos.js';
+import { paisaje } from '../paisaje.js';
+import { MAX_SEGUNDOS, duracion, grabar, puedeGrabar, reproductor } from '../voz.js';
 import { relativo } from '../fechas.js';
-import { persistir, pasarARevisar, cambiarPaso, calificar, parar, siguientePropuesta, cerrar, empezar } from '../sesion.js';
+import { persistir, pasarARevisar, cambiarPaso, calificar, parar, siguientePropuesta, cerrar, empezar, hayRespuesta } from '../sesion.js';
 import { temporizador } from '../temporizador.js';
 import { PALABRAS } from '../palabras.js';
 import { irSinHistorial, mostrar, sePuedeInstalar, instalar } from '../app.js';
-import { arranques, conTrabas, diaDe, escribir, estaCompleta, nombreTema, plural } from './comunes.js';
+import { arranques, diaDe, escribir, estaCompleta, explicacion, plural } from './comunes.js';
 
 export function sesion(ctx) {
   const s = ctx.sesion;
@@ -48,7 +53,9 @@ function responder(ctx, s) {
   const area = areaDeTexto({ id: 'respuesta', value: s.texto });
   const lista = h('ul.trabas.nota');
   const avanzar = h('button.principal', { type: 'button' });
-  const rotular = () => { avanzar.textContent = s.texto.trim() ? 'Revisar' : 'Todavía no lo sé'; };
+  const rotular = () => { avanzar.textContent = hayRespuesta(s) ? 'Revisar' : 'Todavía no lo sé'; };
+  s.audios ??= [];
+  const voz = panelDeVoz(s, rotular);
 
   area.addEventListener('input', () => { s.texto = area.value; rotular(); autoguardar(s); });
 
@@ -86,7 +93,7 @@ function responder(ctx, s) {
     area.setSelectionRange(cursor + marca.length, cursor + marca.length);
   };
 
-  const seguir = unaVez(async () => { await pasarARevisar(ctx, s); await mostrar(); });
+  const seguir = unaVez(async () => { await voz.terminar(); await pasarARevisar(ctx, s); await mostrar(); });
   avanzar.onclick = seguir;
   rotular();
   pintarTrabas();
@@ -95,17 +102,18 @@ function responder(ctx, s) {
     h('div.cabecera',
       h('button.texto', {
         type: 'button',
-        onclick: unaVez(async () => { if (await parar(s)) await mostrar(); else await irSinHistorial('inicio'); }),
+        onclick: unaVez(async () => { await voz.terminar(); if (await parar(s)) await mostrar(); else await irSinHistorial('inicio'); }),
       }, 'Parar aquí'),
       temporizador(s.finTemporizador)),
     h('h1.tuya', p.texto),
     previos.length
-      ? h('p.nota', `La explicaste ${diaDe(previos.at(-1).fecha)}. Hazlo otra vez sin mirar; al terminar verás las dos para comparar.`)
+      ? h('div.pila.junta', h('p.nota', `La explicaste ${diaDe(previos.at(-1).fecha)}. Hazlo sin mirar; al terminar verás las dos.`), h('p.reto', retoPara(previos.length)))
       : ultima?.siguienteId === p.id && ultima.dondeQuede && h('p.nota', 'Quedaste en: ', h('span.tuya', ultima.dondeQuede)),
-    !previos.length && delPadre?.texto && h('details',
+    !previos.length && delPadre && hayRespuesta(delPadre) && h('details',
       h('summary', 'Lo que explicaste en la pregunta anterior'),
-      h('div.bloque', h('p.nota', ctx.ix.vivas.get(padre).texto), conTrabas(delPadre.texto, delPadre.trabas))),
+      h('div.bloque', h('p.nota', ctx.ix.vivas.get(padre).texto), explicacion(delPadre))),
     h('div.campo', h('label', { for: 'respuesta' }, 'Explícalo como si se lo contaras a un niño de 8 años'), area),
+    voz.el,
     lista,
     h('div.barra-inferior',
       h('button.secundario', { type: 'button', onclick: marcar }, 'Me trabé aquí'), avanzar));
@@ -115,6 +123,71 @@ function responder(ctx, s) {
     if (matchMedia('(pointer: fine)').matches) { area.focus(); area.setSelectionRange(area.value.length, area.value.length); }
   };
   return conAtajo(vista, seguir);
+}
+
+/** Grabarse explicando. Cada grabación se guarda apenas termina. */
+function panelDeVoz(s, alCambiar) {
+  const clips = h('div.fila');
+  const boton = h('button.secundario.voz', { type: 'button' }, 'Decirlo en voz alta');
+  const el = h('div.pila.junta', { hidden: !puedeGrabar() && !s.audios.length }, clips, boton);
+  boton.hidden = !puedeGrabar();
+  let activa = null;
+  let reloj = 0;
+  let guardando = null;
+
+  const pintar = () => clips.replaceChildren(...s.audios.map((a) => h('span.clip', reproductor(a), h('button.texto', {
+    type: 'button', 'aria-label': `Quitar la grabación de ${duracion(a.segundos)}`,
+    onclick: async () => {
+      s.audios = s.audios.filter((x) => x.id !== a.id);
+      await persistir(s);
+      await borrarAudio(a.id);
+      pintar();
+      alCambiar();
+    },
+  }, 'Quitar'))));
+
+  const terminar = () => {
+    if (!activa) return guardando;
+    const grabacion = activa;
+    activa = null;
+    clearInterval(reloj);
+    guardando = (async () => {
+      const { blob, segundos } = await grabacion.detener();
+      boton.textContent = 'Decir algo más';
+      boton.classList.remove('grabando');
+      if (!blob.size) return;
+      const id = nuevoId();
+      s.audios = [...s.audios, { id, segundos }];
+      await guardar({ audios: [{ id, blob, segundos, modificada: Date.now() }], ajustes: [{ clave: 'sesionActiva', valor: s }] });
+      pintar();
+      alCambiar();
+    })();
+    return guardando;
+  };
+
+  boton.onclick = unaVez(async () => {
+    if (activa) { await terminar(); return; }
+    try {
+      activa = await grabar();
+    } catch (error) {
+      avisar(error.name === 'NotAllowedError'
+        ? 'El micrófono está bloqueado para esta aplicación. Actívalo en los permisos del sitio.'
+        : 'No se encontró un micrófono disponible.');
+      return;
+    }
+    boton.classList.add('grabando');
+    const latir = () => {
+      if (!activa) return;
+      const t = activa.transcurrido();
+      boton.textContent = `Grabando ${duracion(t)}. Tocar para terminar`;
+      // Salir de la pantalla, ocultar la app o llegar al tope también guardan.
+      if (!boton.isConnected || document.hidden || t >= MAX_SEGUNDOS) terminar();
+    };
+    latir();
+    reloj = setInterval(latir, 400);
+  });
+  pintar();
+  return { el, terminar: async () => { await terminar(); } };
 }
 
 // ------------------------------------------------------------------ 2. Revisar
@@ -127,9 +200,21 @@ function revisar(ctx, s) {
 
   const campo = (clave, rotulo, ayuda) => {
     const area = areaDeTexto({ id: clave, value: s[clave], placeholder: ayuda });
-    area.addEventListener('input', () => { s[clave] = area.value; autoguardar(s); });
+    area.addEventListener('input', () => { s[clave] = area.value; autoguardar(s); if (clave === 'correcta') contrastar(); });
     return h('div.campo', h('label', { for: clave }, rotulo), area);
   };
+  // Lo que la respuesta correcta nombra y la tuya no: una pista para calificarte.
+  const contraste = h('p.contraste', { role: 'status' });
+  const contrastar = () => {
+    const faltan = hayRespuesta(s) ? faltantes(s.correcta, `${p.texto} ${s.texto}`) : [];
+    contraste.hidden = !faltan.length;
+    if (!faltan.length) return;
+    const lista = faltan.slice(0, 8).join(', ') + (faltan.length > 8 ? ` y ${faltan.length - 8} más` : '');
+    contraste.textContent = s.texto.trim()
+      ? `No nombraste: ${lista}. Tú decides si hacían falta.`
+      : `¿Dijiste algo de esto? ${lista}.`;
+  };
+  contrastar();
   const elegir = unaVez(async (valor) => { await calificar(ctx, s, valor); await mostrar(); });
 
   const vista = h('div.pila.amplia', { 'data-ancha': Boolean(anterior) },
@@ -139,12 +224,13 @@ function revisar(ctx, s) {
     h('h1.tuya', p.texto),
     h(`div.comparar${anterior ? '.dos' : ''}`,
       h('div.bloque.ahora', h('h2', 'Hoy'),
-        s.texto.trim() || s.trabas.length ? conTrabas(s.texto, s.trabas) : h('p.tenue', 'Todavía no lo sabías. Intentarlo primero ayuda a fijar lo que leas ahora.')),
+        explicacion(s, 'Todavía no lo sabías. Intentarlo primero ayuda a fijar lo que leas ahora.')),
       anterior && h('div.bloque', h('h2', diaDe(anterior.fecha).replace(/^./, (c) => c.toUpperCase())),
-        anterior.texto.trim() ? conTrabas(anterior.texto, anterior.trabas) : h('p.tenue', 'Esa vez no lo sabías.'))),
+        explicacion(anterior, 'Esa vez no lo sabías.'))),
     h('div.pila',
       h('p', 'Ahora sí: consulta y corrige.'),
       campo('correcta', 'Respuesta correcta', 'Pega o escribe lo que te faltaba'),
+      contraste,
       campo('fuente', 'Fuente', 'Enlace, libro o página'),
       campo('origen', 'De dónde viene', 'El origen de la palabra o de la idea, si lo encontraste')),
     h('div.pila',
@@ -220,6 +306,8 @@ function cierre(ctx, s) {
         // Misma sesión, otra pregunta: el cierre se hace una sola vez, al final.
         s.paso = 'responder';
         s.texto = '';
+        s.audios = [];
+        s.trabas = [];
         s.siguiente = null;
         await empezar(ctx, quedan[0]);
         await mostrar();
@@ -234,44 +322,30 @@ export function listo(ctx) {
   const siguiente = ctx.ix.vivas.get(ultima?.siguienteId);
   if (!siguiente) return irSinHistorial('inicio');
   const [palabra, origen] = PALABRAS[(ctx.ix.sesiones.length - 1) % PALABRAS.length];
-  const trabajadas = ultima.preguntaIds
-    .map((id) => [ctx.ix.vivas.get(id), ctx.ix.estados.get(id)])
-    .filter(([p, e]) => p && e && !estaVencida(e, ctx.hoy));
+  const trabajadas = ultima.preguntaIds.filter((id) => ctx.ix.vivas.has(id)).map((id) => {
+    const intentos = ctx.ix.intentos(id);
+    const antes = dominio(estadoDeRepaso(intentos.filter((i) => i.sesionId !== ultima.id)));
+    const estado = ctx.ix.estados.get(id);
+    return { p: ctx.ix.vivas.get(id), estado, subio: dominio(estado) > antes && antes > 0 };
+  }).filter(({ estado }) => estado && !estaVencida(estado, ctx.hoy));
 
-  return h('div.pila.amplia',
+  // El árbol crece delante de ti: solo lo que cambió en esta sesión.
+  const arbol = paisaje(ctx.ix, { siguiente: siguiente.id, clase: '.bajo' });
+  const primero = arbol.momentos.findIndex((m) => m >= ultima.inicio);
+  const total = ctx.datos.intentos.length;
+
+  const vista = h('div.pila.amplia',
     h('h1', 'Listo. Puedes cerrar la aplicación.'),
-    brote(ctx, siguiente.id),
-    h('div.pila.junta', h('p.tenue', 'Cuando vuelvas te espera:'), h('p.tuya', siguiente.texto)),
-    trabajadas.length > 0 && h('ul.pila.junta.nota', trabajadas.map(([p, e]) => h('li', `«${p.texto}» vuelve ${relativo(e.vence, ctx.hoy)}.`))),
+    arbol.el,
+    h('div.pila.junta', h('p.tenue', 'Cuando vuelvas te espera:'), h('p.tuya.grande', siguiente.texto)),
+    trabajadas.length > 0 && h('ul.pila.junta.nota',
+      trabajadas.map(({ p, estado, subio }) => h('li', `«${p.texto}» ${subio ? `subió a ${DOMINIOS[dominio(estado)].toLowerCase()} y ` : ''}vuelve ${relativo(estado.vence, ctx.hoy)}.`)),
+      total > 1 && h('li', `Ya llevas ${total} explicaciones en `, h('a', { href: '#/cuaderno' }, 'tu cuaderno'), '.')),
     ctx.ajuste('palabras', true) && h('div.pila.junta.palabra', h('h2', palabra), h('p', origen),
       h('a.texto', { href: '#/nueva' }, 'Me dejó una pregunta')),
     h('div.fila',
       h('a.boton.secundario', { href: '#/inicio' }, 'Ir al inicio'),
       sePuedeInstalar() && h('button.secundario', { type: 'button', onclick: instalar }, 'Instalar en este aparato')));
-}
-
-/** El camino hasta la nueva pregunta, dibujado como una rama que acaba de crecer. */
-function brote(ctx, id) {
-  const ids = camino(ctx.ix, id).slice(-6);
-  const paso = 52;
-  const x = (n) => 14 + n * paso;
-  const alto = 28 + (ids.length - 1) * 20;
-  const y = (n) => alto - 14 - n * 20;
-  const dibujo = svg('svg', { class: 'brote', viewBox: `0 0 300 ${alto}`, 'aria-hidden': 'true' });
-  ids.forEach((_, n) => {
-    if (!n) return;
-    const nueva = n === ids.length - 1;
-    dibujo.append(svg('path', {
-      class: `rama${nueva ? ' nueva' : ''}`, pathLength: 1, 'stroke-width': Math.max(2, 8 - n * 1.2),
-      d: `M${x(n - 1)} ${y(n - 1)} C${x(n - 1) + 22} ${y(n - 1)} ${x(n) - 18} ${y(n) + 4} ${x(n)} ${y(n)}`,
-    }));
-  });
-  ids.forEach((q, n) => {
-    const nueva = n === ids.length - 1;
-    const grupo = svg('g', nueva ? { class: 'yema' } : {});
-    grupo.append(svg('circle', { class: `n${dominio(ctx.ix.estados.get(q))}`, cx: x(n), cy: y(n), r: 8 }));
-    if (nueva) grupo.append(svg('circle', { class: 'sigue', cx: x(n), cy: y(n), r: 12 }));
-    dibujo.append(grupo);
-  });
-  return dibujo;
+  vista.alMostrar = () => { if (primero >= 0) arbol.animar(primero - 1, 2600); };
+  return vista;
 }

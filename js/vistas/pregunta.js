@@ -6,7 +6,7 @@ import { camino } from '../cola.js';
 import { CALIFICACIONES, estaVencida } from '../repaso.js';
 import { fechaLarga, dia } from '../fechas.js';
 import { ir, irSinHistorial } from '../app.js';
-import { conTrabas, describirEstado, nombreTema, punto } from './comunes.js';
+import { describirEstado, explicacion, nombreTema, punto } from './comunes.js';
 
 const esEnlace = (t) => /^https?:\/\/\S+$/i.test(t);
 
@@ -24,7 +24,7 @@ export function pregunta(ctx, id) {
     intentos.map((i, n) => h('div.bloque', { class: `bloque${n === 0 ? ' ahora' : ''}` },
       h('h2', fechaLarga(dia(i.fecha))),
       h('p.nota', CALIFICACIONES[i.calificacion - 1].nombre),
-      i.texto.trim() ? conTrabas(i.texto, i.trabas) : h('p.tenue', 'Sin explicación.'),
+      explicacion(i, 'Todavía no la sabía.'),
       i.trabas.some((t) => t.nota) && h('a.texto', { href: `#/nueva/${id}` }, 'Hacer una pregunta de lo que me trabó'))));
 
   // Si toca repasarla, ver la respuesta antes arruinaría el repaso.

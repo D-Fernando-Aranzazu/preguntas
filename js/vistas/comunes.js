@@ -1,6 +1,7 @@
 // Piezas que comparten varias pantallas.
 
 import { h, svg, dialogo } from '../dom.js';
+import { reproductor } from '../voz.js';
 import { DOMINIOS, dominio } from '../repaso.js';
 import { relativo, dia } from '../fechas.js';
 
@@ -53,6 +54,14 @@ export function conTrabas(texto, trabas = []) {
   });
   const sueltas = trabas.filter((t) => !usadas.has(t.n) && t.nota);
   return h('div.tuya', partes, sueltas.map((t) => h('div', h('mark.traba', `me trabé: ${t.nota}`))));
+}
+
+/** Una explicación tal como se dio: escrita, hablada o ambas. */
+export function explicacion({ texto, trabas = [], audios = [] }, siVacia) {
+  if (!texto.trim() && !audios.length && !trabas.length) return h('p.tenue', siVacia);
+  return h('div.pila.junta',
+    (texto.trim() || trabas.length > 0) && conTrabas(texto, trabas),
+    audios.length > 0 && h('div.fila', audios.map(reproductor)));
 }
 
 export function punto(estado) {

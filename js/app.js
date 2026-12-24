@@ -10,11 +10,12 @@ import { sesion, listo } from './vistas/sesion.js';
 import { nueva, editar } from './vistas/formulario.js';
 import { arbol } from './vistas/arbol.js';
 import { pregunta } from './vistas/pregunta.js';
+import { cuaderno } from './vistas/cuaderno.js';
 import { repasos } from './vistas/repasos.js';
 import { ajustes } from './vistas/ajustes.js';
 
-const RUTAS = { inicio, diez, retomar, sesion, listo, nueva, editar, arbol, pregunta, repasos, ajustes };
-const PESTANAS = { inicio: 'inicio', nueva: 'nueva', arbol: 'arbol', pregunta: 'arbol', ajustes: 'ajustes' };
+const RUTAS = { inicio, diez, retomar, sesion, listo, nueva, editar, arbol, cuaderno, pregunta, repasos, ajustes };
+const PESTANAS = { inicio: 'inicio', nueva: 'nueva', arbol: 'arbol', cuaderno: 'arbol', pregunta: 'arbol', ajustes: 'ajustes' };
 
 const vista = document.getElementById('vista');
 const nav = document.getElementById('navegacion');
@@ -135,7 +136,11 @@ async function registrarServicio() {
   }
 }
 
-addEventListener('hashchange', mostrar);
+addEventListener('hashchange', () => {
+  // Un aviso sin acción pertenece a la pantalla anterior.
+  document.querySelector('.aviso:not(:has(button))')?.remove();
+  mostrar();
+});
 let diaMostrado = dia();
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { guardarYa(); return; }

@@ -1,15 +1,17 @@
 // Respaldo, temas, apariencia y recordatorio.
 
 import { h, avisar, confirmar, descargar } from '../dom.js';
-import { guardar, guardarAjuste, leerTodo, leerCopiaDeSeguridad, nuevoId, reemplazarTodo } from '../bd.js';
+import { guardar, guardarAjuste, leerTodo, leerTodoConAudios, leerCopiaDeSeguridad, nuevoId, reemplazarTodo } from '../bd.js';
 import { crearRespaldo, leerRespaldo, combinar } from '../respaldo.js';
 import { dia, fechaLarga, relativo, diasEntre } from '../fechas.js';
 import { eventoDiario } from '../calendario.js';
 import { instalar, mostrar, sePuedeInstalar } from '../app.js';
+import { desempacar, empacar } from '../voz.js';
 import { plural } from './comunes.js';
 
 export async function guardarCopia() {
-  const datos = await leerTodo();
+  const datos = await leerTodoConAudios();
+  datos.audios = await Promise.all(datos.audios.map(empacar));
   descargar(`preguntas-${dia()}.json`, JSON.stringify(crearRespaldo(datos), null, 1), 'application/json');
   await guardarAjuste('ultimoRespaldo', Date.now());
   await mostrar();
@@ -33,7 +35,8 @@ async function importar(archivo) {
     + ' Combinar suma lo que falte sin duplicar. Reemplazar deja solo lo del archivo.',
     [['Combinar con lo que tengo', 'combinar', 'principal'], ['Reemplazar todo', 'reemplazar']]);
   if (!modo) return;
-  const actual = await leerTodo();
+  const actual = await leerTodoConAudios();
+  datos.audios = datos.audios.map(desempacar);
   if (modo === 'reemplazar') {
     // Lo propio de este aparato (última copia) se conserva.
     datos.ajustes.push(...actual.ajustes.filter((a) => a.clave === 'ultimoRespaldo'));

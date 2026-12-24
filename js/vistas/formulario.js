@@ -42,7 +42,7 @@ export function formulario(ctx, { p = null, padreId = null, primera = false } = 
   const temas = h('div.fichas', { role: 'radiogroup', 'aria-label': 'Tema' });
   const pintarTemas = () => temas.replaceChildren(
     ...ctx.ix.temas.map((t) => h('label.ficha',
-      h('input', { type: 'radio', name: 'tema', checked: t.id === datos.temaId, onchange: () => { datos.temaId = t.id; } }), t.nombre)),
+      h('input', { type: 'radio', name: 'tema', checked: t.id === datos.temaId, onchange: () => { datos.temaId = t.id; resumir(); } }), t.nombre)),
     h('button.ficha', { type: 'button', onclick: () => { otro.hidden = false; otro.focus(); } }, 'Otro tema'));
   const otro = h('input', { type: 'text', hidden: true, maxlength: 40, placeholder: 'Nombre del tema', 'aria-label': 'Nombre del tema nuevo' });
   const crearTema = async () => {
@@ -59,9 +59,18 @@ export function formulario(ctx, { p = null, padreId = null, primera = false } = 
     }
     datos.temaId = t.id;
     pintarTemas();
+    resumir();
   };
   otro.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); otro.blur(); } };
   otro.onblur = crearTema;
+  // Plegado dice lo elegido; así capturar una idea es escribir y guardar.
+  const resumen = h('summary');
+  const resumir = () => {
+    const partes = [ctx.ix.temas.find((t) => t.id === datos.temaId)?.nombre ?? 'Sin tema'];
+    if (datos.padreId) partes.push('sale de otra pregunta');
+    if (datos.fuente.trim()) partes.push('con fuente');
+    resumen.textContent = `${partes.join(', ')}. Cambiar`;
+  };
   pintarTemas();
 
   // --- Pregunta padre ---
@@ -78,6 +87,7 @@ export function formulario(ctx, { p = null, padreId = null, primera = false } = 
       ? h('span.tuya', ctx.ix.vivas.get(datos.padreId).texto)
       : 'De ninguna. Tocar para elegir');
     padre.style.textAlign = 'left';
+    resumir();
   };
   pintarPadre();
 
@@ -116,10 +126,10 @@ export function formulario(ctx, { p = null, padreId = null, primera = false } = 
   return h('form.pila.amplia', { onsubmit: (e) => { e.preventDefault(); enviar(primera); } },
     h('div.campo', h('label', { for: 'texto' }, primera ? 'Tu primera pregunta' : 'Pregunta'), texto, arranques(texto)),
     error,
-    h('div.campo', h('span.rotulo', 'Tema'), temas, otro),
-    ctx.ix.vivas.size > (p ? 1 : 0) && h('div.campo', h('span.rotulo', '¿De cuál sale?'), padre),
-    primera ? null : h('details', { open: Boolean(datos.fuente) },
-      h('summary', 'Fuente'), h('div.campo', h('label', { for: 'fuente' }, 'De dónde salió'), fuente)),
+    h('details', { open: Boolean(p || compartido) }, resumen, h('div.pila.amplia',
+      h('div.campo', h('span.rotulo', 'Tema'), temas, otro),
+      ctx.ix.vivas.size > (p ? 1 : 0) && h('div.campo', h('span.rotulo', '¿De cuál sale?'), padre),
+      h('div.campo', h('label', { for: 'fuente' }, 'De dónde salió'), fuente))),
     p
       ? h('button.principal', { type: 'submit' }, 'Guardar cambios')
       : h('div.pila', primera
