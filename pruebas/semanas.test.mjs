@@ -4,7 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { indexar, elegirParaDiez, pendiente, vencidas } from '../js/cola.js';
-import { INTERVALOS } from '../js/repaso.js';
+import { INTERVALOS, dominio } from '../js/repaso.js';
+import { medir } from '../js/ideas.js';
 import { diasEntre, sumarDias } from '../js/fechas.js';
 
 const INICIO = '2026-01-01';
@@ -12,7 +13,7 @@ const instante = (d, hora) => { const [a, m, x] = d.split('-').map(Number); retu
 const conSemilla = (s) => () => (s = (s * 16807) % 2147483647) / 2147483647;
 
 /** @param {(id: string, previos: object[], estado: object|null, hoy: string) => number} calificar */
-function simular(calificar, { dias = 60, ausencia = [] } = {}) {
+function simular(calificar, { dias = 60, ausencia = [], falta = () => false } = {}) {
   const preguntas = [{ id: 'q0', texto: '¿0?', padreId: null, creada: instante(INICIO, 8) }];
   const intentos = [];
   const sesiones = [];
@@ -22,7 +23,7 @@ function simular(calificar, { dias = 60, ausencia = [] } = {}) {
     const hoy = sumarDias(INICIO, n);
     const ix = indexar({ preguntas, intentos, sesiones });
     cola.push(vencidas(ix, hoy).length);
-    if (n >= ausencia[0] && n < ausencia[1]) continue;
+    if ((n >= ausencia[0] && n < ausencia[1]) || falta(n)) continue;
     const id = elegirParaDiez(ix, hoy);
     const previos = ix.intentos(id);
     usos.push({ n, id, nueva: !previos.length });
@@ -37,7 +38,7 @@ function simular(calificar, { dias = 60, ausencia = [] } = {}) {
   }
   const estrenos = usos.filter((u) => u.nueva).map((u) => u.n);
   const sinNuevas = Math.max(...[...estrenos, dias].map((n, i) => n - (estrenos[i - 1] ?? 0)));
-  return { cola, usos, nuevas: estrenos.length, repasos: usos.length - estrenos.length, sinNuevas };
+  return { ix: indexar({ preguntas, intentos, sesiones }), cola, usos, nuevas: estrenos.length, repasos: usos.length - estrenos.length, sinNuevas };
 }
 
 /** Acierta según cuánto tiempo pasó: a la fecha de repaso, tres de cada cuatro veces. */
@@ -69,6 +70,31 @@ test('60 días, una sesión diaria: los repasos no se acumulan y sigue saliendo 
     assert.ok(nuevas >= 9, `${nombre}: solo ${nuevas} nuevas`);
     assert.ok(sinNuevas <= 14, `${nombre}: ${sinNuevas} días sin nada nuevo`);
   }
+});
+
+test('uso irregular: faltando dos de cada cinco días tampoco se desborda', () => {
+  for (let semilla = 1; semilla <= 20; semilla++) {
+    const azar = conSemilla(semilla * 104729);
+    const { cola, nuevas, repasos } = simular(conMemoria(semilla * 7919), { dias: 90, falta: (n) => n > 0 && azar() < 0.4 });
+    if (process.env.VER) console.log(`irregular ${semilla}: ${nuevas} nuevas, ${repasos} repasos, cola máxima ${Math.max(...cola)}, al final ${cola.at(-1)}`);
+    assert.ok(Math.max(...cola) <= 12, `se acumularon ${Math.max(...cola)}`);
+    assert.ok(nuevas >= 6 && repasos >= 20, `${nuevas} nuevas y ${repasos} repasos`);
+  }
+});
+
+test('quien siempre se pone la nota más alta que le dejan no llega a «Firme» con lo que no sabe', () => {
+  // Nunca aprende: de cinco ideas dice una o ninguna, y elige lo máximo permitido.
+  const azar = conSemilla(5);
+  const flojo = () => (azar() < 0.5 ? 1 : 0);
+  const conIdeas = simular(() => medir({ total: 5, dichas: flojo(), respondio: true }).tope);
+  const sinTope = simular(() => 4);
+  const firmes = ({ ix }) => [...ix.estados.values()].filter((e) => dominio(e) >= 3).length;
+  if (process.env.VER) console.log(`firmes sin saber: ${firmes(sinTope)} si pudiera ponerse 4, ${firmes(conIdeas)} con ideas`);
+  assert.ok(firmes(sinTope) > 5, 'la comparación tiene sentido');
+  assert.equal(firmes(conIdeas), 0);
+  // Sin pegar nunca una respuesta el tope es «Bien»: sube despacio y nunca de un solo día.
+  const { ix } = simular(() => medir({ total: 0, dichas: 0, respondio: true }).tope);
+  for (const [id, e] of ix.estados) if (dominio(e) >= 3) assert.ok(ix.intentos(id).length >= 2);
 });
 
 test('si nada sale, la cola se detiene en vez de crecer', () => {

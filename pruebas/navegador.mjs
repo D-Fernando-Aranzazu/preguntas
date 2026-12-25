@@ -530,7 +530,7 @@ await paso('copia en carpeta: al reabrir pide permiso solo con un toque, y negar
   await pc.goto(BASE);
   await ve(pc, 'La copia en tu carpeta está atrasada');
   await foto(pc, '16-carpeta-atrasada');
-  await boton(pc, 'Actualizar').click();
+  await boton(pc, 'Copiar ahora').click();
   await ve(pc, 'Copia al día');
   assert.equal(await pc.evaluate(async () => (await leerCopia()).resumen.siguientePregunta), '¿Y qué sigue?');
   // El caso de todos los días: se reabre la app y el propio «Cerrar sesión» renueva el permiso.
@@ -586,6 +586,15 @@ await paso('copia en carpeta: nunca pisa datos que aquí no están, ni escribe e
   await ve(pc, 'No se pudo escribir la copia: disco lleno');
   await pc.reload();
   await abrir(pc, 'Copia en una carpeta');
+  await boton(pc, 'Copiar ahora').click();
+  await ve(pc, 'Copia escrita');
+  // Una copia hecha por una versión más nueva tampoco se pisa; una a medio escribir sí se rehace.
+  const buena = await pc.evaluate(async () => JSON.stringify(await leerCopia()));
+  await pc.evaluate((t) => escribirCopia(t), JSON.stringify({ ...JSON.parse(buena), version: 99 }));
+  await boton(pc, 'Copiar ahora').click();
+  await ve(pc, 'es de una versión más nueva');
+  assert.equal((await pc.evaluate(() => leerCopia())).version, 99);
+  await pc.evaluate((t) => escribirCopia(t), buena.slice(0, 200));
   await boton(pc, 'Copiar ahora').click();
   await ve(pc, 'Copia escrita');
   await boton(pc, 'Dejar de copiar').click();
@@ -683,6 +692,98 @@ await paso('cerrar un repaso es un toque, y la pista de lo pendiente se conserva
   await boton(q, 'Saltar esta vez').click();
   await ve(q, 'no salió tres veces seguidas');
   await foto(q, '24-resiste');
+  await q.context().close();
+});
+
+await paso('nada escrito se pierde al cambiar de pregunta, editar o venir de una sesión vieja', async () => {
+  const q = await abrirAparato({ ...devices['Pixel 7'], permissions: ['microphone'] });
+  const D = 86400000;
+  const hoy = Date.now();
+  const pregunta = (id, texto, mas) => ({ id, texto, temaId: 'tema-0', padreId: null, correcta: '', fuente: '', origen: '', creada: hoy - 30 * D, modificada: hoy - 30 * D, borrada: null, ...mas });
+  const viejo = { id: 'i0', preguntaId: 'c', sesionId: 's0', fecha: hoy - 1000, texto: 'antes', trabas: [], audios: [], calificacion: 3 };
+  await sembrar(q, {
+    preguntas: [pregunta('a', '¿Qué es un puerto?'), pregunta('b', '¿Qué es un socket?', { correcta: 'IP y puerto.' }), pregunta('c', '¿Qué es un proxy?')],
+    intentos: [{ ...viejo, id: 'i1', preguntaId: 'b', fecha: hoy - 9 * D, sesionId: null }, viejo],
+    // Así la dejaba la versión anterior: ya calificada y de vuelta en su respuesta.
+    ajustes: [{ clave: 'sesionActiva', valor: { id: 's0', inicio: hoy - 5000, preguntaId: 'c', paso: 'responder', texto: 'antes', trabas: [], audios: [], correcta: '', fuente: '', origen: '', intentoId: 'i0', hechas: ['c'], dondeQuede: '', siguiente: null, enlazar: true } }],
+  });
+  const guardado = (almacen, id) => q.evaluate(async ([a, i]) => (await (await import('./js/bd.js')).leerTodo())[a].find((x) => x.id === i), [almacen, id]);
+  await q.goto(`${BASE}#/sesion`);
+  await q.getByLabel('Explícalo como si').fill('antes y algo más');
+  await boton(q, 'Parar aquí').click();
+  await cerrarSesion(q, 'x y', '¿Qué es un socket?');
+  assert.equal((await guardado('intentos', 'i0')).texto, 'antes y algo más');
+
+  // Respuesta pegada sin calificar, y se abre otra pregunta.
+  await q.goto(`${BASE}#/retomar/a`);
+  await q.getByLabel('Explícalo como si').fill('una puerta');
+  await boton(q, 'Revisar').click();
+  await q.getByLabel('Respuesta correcta').fill('Un número que separa servicios.');
+  await q.goto(`${BASE}#/retomar/b`);
+  await q.getByRole('heading', { name: '¿Qué es un socket?' }).waitFor();
+  await q.goto(`${BASE}#/retomar/a`);
+  await boton(q, 'Revisar').click();
+  await q.getByText('Un número que separa servicios.').first().waitFor();
+  // Cambiar la fuente con esa pregunta a medio revisar no se deshace al calificar.
+  await q.goto(`${BASE}#/editar/a`);
+  await q.getByLabel('De dónde salió').fill('un libro de redes');
+  await boton(q, 'Guardar cambios').click();
+  await q.getByRole('heading', { name: '¿Qué es un puerto?' }).waitFor();
+  await q.goto(`${BASE}#/sesion`);
+  await marcarIdeas(q);
+  await nota(q, 3).click();
+  await ve(q, 'Cerrar sesión');
+  assert.equal((await guardado('preguntas', 'a')).fuente, 'un libro de redes');
+
+  // La siguiente que se escribió antes de repasar otra sigue ahí, y sale de la primera.
+  if (!await q.getByLabel('Siguiente pregunta').isVisible()) await boton(q, 'Poner otra pregunta').click();
+  await q.getByLabel('Siguiente pregunta').fill('¿Quién reparte los puertos?');
+  await boton(q, /repasar otra/).click();
+  await q.getByLabel('Explícalo como si').fill('ip y puerto');
+  await boton(q, 'Revisar').click();
+  await marcarIdeas(q);
+  await nota(q, 3).click();
+  await ve(q, 'Sale de «¿Qué es un puerto?»');
+  assert.equal(await q.getByLabel('Siguiente pregunta').inputValue(), '¿Quién reparte los puertos?');
+  await cerrarSesion(q, 'puertos');
+  const hija = await q.evaluate(async () => (await (await import('./js/bd.js')).leerTodo()).preguntas.find((x) => x.texto === '¿Quién reparte los puertos?'));
+  assert.equal(hija.padreId, 'a');
+
+  // Tocar «Guardar» con el tema recién escrito: la pregunta espera al tema, aunque tarde.
+  await q.goto(`${BASE}#/nueva`);
+  await q.getByRole('textbox', { name: 'Pregunta', exact: true }).fill('¿Quién fue Heródoto?');
+  await q.locator('summary').first().click();
+  await boton(q, 'Otro tema').click();
+  await q.waitForTimeout(500); // sin autoguardado pendiente: si no, el envío lo esperaría y taparía la carrera
+  await q.getByLabel('Nombre del tema nuevo').fill('Historia');
+  await q.evaluate(() => new Promise((listo) => {
+    const a = indexedDB.open('preguntas');
+    a.onsuccess = () => {
+      const almacen = a.result.transaction('temas', 'readwrite').objectStore('temas');
+      const hasta = performance.now() + 400;
+      const ocupar = () => { if (performance.now() < hasta) almacen.get('x').onsuccess = ocupar; else a.result.close(); };
+      ocupar();
+      listo();
+    };
+  }));
+  await q.getByRole('button', { name: 'Guardar', exact: true }).tap();
+  await ve(q, 'Pregunta guardada');
+  const nombre = await q.evaluate(async () => {
+    const d = await (await import('./js/bd.js')).leerTodo();
+    return d.temas.find((t) => t.id === d.preguntas.find((x) => x.texto === '¿Quién fue Heródoto?').temaId)?.nombre;
+  });
+  assert.equal(nombre, 'Historia');
+
+  // Una llamada corta el micrófono: lo dicho hasta ahí queda guardado sin tocar nada.
+  await q.goto(`${BASE}#/retomar`);
+  await q.evaluate(() => {
+    const abrir = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (c) => { window.flujo = await abrir(c); return window.flujo; };
+  });
+  await q.getByRole('button', { name: 'Hablar', exact: true }).click();
+  await boton(q, /^Terminar 0:01/).waitFor();
+  await q.evaluate(() => window.flujo.getTracks().forEach((t) => t.stop()));
+  await boton(q, /^Escuchar 0:01/).waitFor();
   await q.context().close();
 });
 
