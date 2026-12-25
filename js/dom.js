@@ -92,6 +92,12 @@ export function guardarPronto(clave, fn, ms = 350) {
   enEspera.set(clave, { fn, reloj: setTimeout(() => ejecutar(clave), ms) });
 }
 
+/** Algo en curso (una grabación) que también debe terminar de guardarse en esos momentos. */
+export function guardarAlSalir(clave, fn) {
+  enEspera.set(clave, { fn });
+  return () => enEspera.delete(clave);
+}
+
 function ejecutar(clave) {
   const tarea = enEspera.get(clave);
   if (!tarea) return undefined;

@@ -5,7 +5,7 @@ import { resumir } from '../js/resumen.js';
 import { indexar } from '../js/cola.js';
 
 const pregunta = (id, mas = {}) => ({ id, texto: `¿${id}?`, temaId: 'redes', padreId: null, correcta: '', fuente: '', origen: '', creada: 10, modificada: 10, borrada: null, ...mas });
-const intento = (id, mas = {}) => ({ id, preguntaId: 'a', sesionId: 's', fecha: 20, texto: 'x', trabas: [{ n: 1, nota: 'aquí' }], audios: [{ id: 'v1', segundos: 9 }], calificacion: 3, modificada: 20, ...mas });
+const intento = (id, mas = {}) => ({ id, preguntaId: 'a', sesionId: 's', fecha: 20, texto: 'x', trabas: [{ n: 1, nota: 'aquí' }], audios: [{ id: 'v1', segundos: 9 }], calificacion: 3, ideas: [{ texto: 'una idea', dicha: true }], segundo: { texto: 'otra vez', audios: [] }, modificada: 20, ...mas });
 const datos = (mas = {}) => ({
   preguntas: [pregunta('a')], intentos: [intento('i1')],
   sesiones: [{ id: 's', inicio: 15, fin: 30, modificada: 30, preguntaIds: ['a'], dondeQuede: 'allí', siguienteId: 'a', audios: [{ id: 'v1', segundos: 9 }] }],
@@ -75,9 +75,35 @@ test('una copia de la versión 1, sin audios, se sigue leyendo', () => {
   assert.deepEqual([r.audios, r.intentos[0].audios], [[], []]);
 });
 
+test('una copia de la versión 2, sin ideas ni segundo intento, se sigue leyendo', () => {
+  const vieja = crearRespaldo(datos({ intentos: [intento('i1', { ideas: undefined, segundo: undefined })], ajustes: [{ clave: 'sesionActiva', valor: { id: 's', inicio: 5, preguntaId: 'a', paso: 'revisar', texto: 'mía', correcta: 'c' } }] }));
+  vieja.version = 2;
+  const { datos: r, omitidos } = leerRespaldo(JSON.stringify(vieja));
+  assert.equal(omitidos, 0);
+  assert.deepEqual([r.intentos[0].ideas, r.intentos[0].segundo], [[], null]);
+  const { paso, texto, dichas, segundo, repetida } = r.ajustes[0].valor;
+  assert.deepEqual({ paso, texto, dichas, segundo, repetida }, { paso: 'revisar', texto: 'mía', dichas: [], segundo: '', repetida: false });
+});
+
+test('una sesión a mitad del segundo intento viaja completa', () => {
+  const s = {
+    id: 's', inicio: 5, preguntaId: 'a', finTemporizador: null, rev: 7, paso: 'repetir', texto: 'x', trabas: [], audios: [], correcta: 'c', fuente: '', origen: '',
+    dichas: ['c'], segundo: 'ahora sí', segundoAudios: [{ id: 'v1', segundos: 9 }], repetida: false, intentoId: 'i1', hechas: ['a'], dondeQuede: '', mensaje: [],
+    siguiente: null, enlazar: true, padreSiguiente: 'a',
+  };
+  assert.deepEqual(viaje(datos({ ajustes: [{ clave: 'sesionActiva', valor: s }] })).datos.ajustes[0].valor, s);
+});
+
+test('al combinar, la respuesta a medias del otro aparato queda como borrador', () => {
+  const sesion = { id: 'otra', preguntaId: 'a', texto: 'iba por aquí', trabas: [], audios: [], intentoId: null };
+  const r = combinar(datos(), datos({ ajustes: [{ clave: 'sesionActiva', valor: sesion }] }));
+  assert.deepEqual(r.ajustes.find((a) => a.clave === 'borradores').valor, { a: { texto: 'iba por aquí', trabas: [], audios: [] } });
+  assert.ok(!r.ajustes.some((a) => a.clave === 'sesionActiva'));
+});
+
 test('una grabación dañada o que no es audio se omite', () => {
-  const { datos: r, omitidos } = viaje(datos({ audios: [{ id: 'x', tipo: 'text/html', datos: 'QUJD' }, { id: 'y', tipo: 'audio/webm', datos: '<b>' }] }));
-  assert.equal(omitidos, 2);
+  const { datos: r, omitidos } = viaje(datos({ audios: [{ id: 'x', tipo: 'text/html', datos: 'QUJD' }, { id: 'y', tipo: 'audio/webm', datos: '<b>' }, { id: 'z', tipo: 'audio/webm', datos: 'QUJDA' }] }));
+  assert.equal(omitidos, 3);
   assert.deepEqual(r.audios, []);
 });
 

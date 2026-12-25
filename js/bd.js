@@ -72,8 +72,25 @@ export async function leerTodoConAudios() {
   return { ...await leerTodo(), audios };
 }
 
-export function borrarAudio(id) {
-  return transaccion(['audios'], 'readwrite', (almacen) => { almacen('audios').delete(id); });
+/**
+ * Borra las grabaciones que ya nadie menciona: las que se quitaron o quedaron a medio
+ * guardar. Solo las de antes de `limite`, y basta con que su id aparezca en cualquier
+ * parte para conservarla: ante la duda, se queda.
+ */
+export function limpiarAudios(limite) {
+  const quienes = ['intentos', 'sesiones', 'ajustes'];
+  return transaccion([...quienes, 'audios'], 'readwrite', (almacen) => {
+    const lecturas = quienes.map((a) => almacen(a).getAll());
+    lecturas.at(-1).onsuccess = () => {
+      const mencionado = JSON.stringify(lecturas.map((l) => l.result));
+      almacen('audios').openCursor().onsuccess = ({ target: { result: cursor } }) => {
+        if (!cursor) return;
+        const { id, modificada } = cursor.value;
+        if (modificada < limite && !mencionado.includes(id)) cursor.delete();
+        cursor.continue();
+      };
+    };
+  });
 }
 
 /**
@@ -105,16 +122,21 @@ export function guardarAjuste(clave, valor) {
 }
 
 /**
- * Cambia un ajuste solo si el guardado cumple `vigente`. Lectura y escritura van en la
- * misma transacción, así que nada puede colarse en medio.
+ * Guarda varios registros solo si el ajuste `clave` cumple `vigente`. Lectura y escritura
+ * van en la misma transacción, así que nada puede colarse en medio.
+ * @param {string[]} almacenes los que toca `cambios`
+ * @param {() => Object<string, object[]>} cambios se arma al escribir, con lo último que haya
  * @returns {Promise<boolean>} si se escribió
  */
-export function actualizarAjuste(clave, valor, vigente) {
-  return transaccion(['ajustes'], 'readwrite', (almacen) => {
+export function guardarSi(clave, vigente, almacenes, cambios, quitarAjustes = []) {
+  return transaccion([...new Set(['ajustes', ...almacenes])], 'readwrite', (almacen) => {
     let escrito = false;
     const lectura = almacen('ajustes').get(clave);
     lectura.onsuccess = () => {
-      if (lectura.result && vigente(lectura.result.valor)) { almacen('ajustes').put({ clave, valor }); escrito = true; }
+      if (!lectura.result || !vigente(lectura.result.valor)) return;
+      for (const [a, registros] of Object.entries(cambios())) for (const r of registros) almacen(a).put(r);
+      for (const c of quitarAjustes) almacen('ajustes').delete(c);
+      escrito = true;
     };
     return () => escrito;
   });

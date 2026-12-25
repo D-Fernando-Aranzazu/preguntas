@@ -4,7 +4,7 @@ import { indexar } from '../js/cola.js';
 import { enTerrazas, plantar } from '../js/ramas.js';
 import { faltantes, palabrasClave } from '../js/comparar.js';
 import { retoPara } from '../js/retos.js';
-import { armarLibro, aMarkdown } from '../js/libro.js';
+import { armarLibro, aMarkdown, mejorExplicacion } from '../js/libro.js';
 
 const p = (id, padreId, creada, mas) => ({ id, texto: `¿${id}?`, padreId, creada, temaId: null, correcta: '', origen: '', fuente: '', borrada: null, ...mas });
 const i = (preguntaId, fecha, texto) => ({ id: preguntaId + fecha, preguntaId, fecha, texto, calificacion: 3, trabas: [] });
@@ -72,10 +72,23 @@ test('palabras clave: conserva siglas y números, ignora marcas y enlaces', () =
   assert.deepEqual(c, ['IP', '10.0.0.1', 'TCP']);
 });
 
-test('los retos cambian en cada repaso y no aparecen la primera vez', () => {
-  assert.equal(retoPara(0), null);
-  assert.equal(new Set([1, 2, 3, 4, 5, 6].map(retoPara)).size, 6);
-  assert.equal(retoPara(7), retoPara(1));
+test('los retos cambian en cada repaso; no hay la primera vez ni si la última no salió', () => {
+  const de = (cuantos, ultima = 3) => Array.from({ length: cuantos }, (_, n) => ({ calificacion: n === cuantos - 1 ? ultima : 3 }));
+  assert.equal(retoPara([]), null);
+  assert.equal(retoPara(de(2, 1)), null);
+  assert.equal(new Set([1, 2, 3, 4, 5, 6].map((n) => retoPara(de(n)))).size, 6);
+  assert.equal(retoPara(de(7)), retoPara(de(1)));
+});
+
+test('mejor explicación: la última que salió bien o el último segundo intento', () => {
+  const bien = { ...i('a', 1e12, 'buena'), calificacion: 3 };
+  const mal = { ...i('a', 2e12, 'dos palabras'), calificacion: 1 };
+  const conSegundo = { ...mal, segundo: { texto: 'ahora completa', audios: [] } };
+  assert.equal(mejorExplicacion([bien, mal]).intento.texto, 'buena', 'un tropiezo no tapa la buena');
+  assert.deepEqual([mejorExplicacion([bien, conSegundo])].map((m) => [m.intento.texto, m.intento.fecha, m.recienLeida]), [['ahora completa', 2e12, true]]);
+  assert.equal(mejorExplicacion([conSegundo, { ...bien, fecha: 3e12 }]).intento.texto, 'buena');
+  assert.equal(mejorExplicacion([mal]).intento.texto, 'dos palabras');
+  assert.equal(mejorExplicacion([{ ...mal, texto: '' }]), null);
 });
 
 test('libro: capítulos por raíz, última explicación con contenido, y Markdown limpio', () => {

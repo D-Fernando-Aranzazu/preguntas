@@ -7,8 +7,14 @@ const RETOS = [
   'Esta vez, empieza por el porqué: ¿por qué es así y no de otra manera?',
   'Esta vez, sin usar ninguna palabra técnica.',
   'Esta vez, en tres frases como máximo.',
-  'Esta vez, cuenta de dónde viene: la palabra, la idea o el problema que resolvía.',
+  'Esta vez, cuenta también de dónde viene: la palabra, la idea o el problema que resolvía.',
 ];
 
-/** Reto para el intento número `previos` + 1; la primera vez no hay. */
-export const retoPara = (previos) => (previos > 0 ? RETOS[(previos - 1) % RETOS.length] : null);
+/**
+ * Reto para el próximo intento. La primera vez no hay, y tampoco si la última no salió:
+ * primero hay que poder explicarla de cualquier manera.
+ */
+export function retoPara(intentos) {
+  if (!intentos.length || intentos.at(-1).calificacion <= 2) return null;
+  return RETOS[(intentos.length - 1) % RETOS.length];
+}

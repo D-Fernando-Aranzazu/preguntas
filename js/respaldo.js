@@ -1,7 +1,8 @@
 // Respaldo en JSON: armar, validar y combinar. Funciones puras.
 
-// Versión 2: incluye las grabaciones de voz. Las copias de la versión 1 se siguen leyendo.
-export const VERSION_RESPALDO = 2;
+// Versión 2: incluye las grabaciones de voz. Versión 3: las ideas marcadas y el segundo
+// intento de cada explicación. Las copias 1 y 2 se siguen leyendo.
+export const VERSION_RESPALDO = 3;
 export const DIAS_ENTRE_RESPALDOS = 7;
 // Ajustes propios de cada aparato: no viajan en el respaldo.
 export const AJUSTES_LOCALES = ['ultimoRespaldo', 'nueva', 'carpeta', 'copiaEnCarpeta'];
@@ -39,6 +40,7 @@ const LECTORES = {
     id: r.id, preguntaId: r.preguntaId, sesionId: idONulo(r.sesionId), fecha: r.fecha,
     texto: texto(r.texto), calificacion: r.calificacion, modificada: fechaONulo(r.modificada) ?? r.fecha,
     trabas: leerTrabas(r.trabas), audios: leerListaDeAudios(r.audios),
+    ideas: leerIdeas(r.ideas), segundo: leerSegundo(r.segundo),
   } : null,
   sesiones: (r) => esId(r.id) && esFecha(r.inicio) && esFecha(r.fin) ? {
     id: r.id, inicio: r.inicio, fin: r.fin, modificada: fechaONulo(r.modificada) ?? r.fin,
@@ -50,7 +52,7 @@ const LECTORES = {
     modificada: fechaONulo(r.modificada) ?? 1, borrada: fechaONulo(r.borrada),
   } : null,
   // `datos` es la grabación en base64; quien importa la vuelve a convertir en audio.
-  audios: (r) => esId(r.id) && /^audio\/[\w.+-]+(;.*)?$/.test(r.tipo) && /^[A-Za-z0-9+/]+=*$/.test(r.datos) ? {
+  audios: (r) => esId(r.id) && /^audio\/[\w.+-]+(;.*)?$/.test(r.tipo) && /^[A-Za-z0-9+/]+={0,2}$/.test(r.datos) && r.datos.length % 4 === 0 ? {
     id: r.id, tipo: r.tipo, datos: r.datos, segundos: segundosDe(r), modificada: fechaONulo(r.modificada) ?? 1,
   } : null,
 };
@@ -67,13 +69,26 @@ function leerTrabas(v) {
     : [];
 }
 
+const leerIdeas = (v) => (Array.isArray(v)
+  ? v.filter((i) => texto(i?.texto).trim()).map((i) => ({ texto: i.texto, dicha: i.dicha === true })) : []);
+
+function leerSegundo(v) {
+  if (!v || typeof v !== 'object') return null;
+  const segundo = { texto: texto(v.texto), audios: leerListaDeAudios(v.audios) };
+  return segundo.texto.trim() || segundo.audios.length ? segundo : null;
+}
+
+const CONSULTA = ['correcta', 'fuente', 'origen'];
+
 function leerBorradores(v) {
   const limpio = {};
   if (v && typeof v === 'object' && !Array.isArray(v)) {
     for (const [id, b] of Object.entries(v)) {
       if (!esId(id) || !b) continue;
       const audios = leerListaDeAudios(b.audios);
-      if (texto(b.texto) || audios.length) limpio[id] = { texto: texto(b.texto), trabas: leerTrabas(b.trabas), audios };
+      // Lo consultado solo está si se alcanzó a escribir antes de calificar.
+      const consulta = Object.fromEntries(CONSULTA.filter((c) => texto(b[c])).map((c) => [c, b[c]]));
+      if (texto(b.texto) || audios.length || consulta.correcta) limpio[id] = { texto: texto(b.texto), trabas: leerTrabas(b.trabas), audios, ...consulta };
     }
   }
   return limpio;
@@ -95,12 +110,15 @@ function leerSesionActiva(s) {
   if (!s || typeof s !== 'object' || !esId(s.id) || !esId(s.preguntaId) || !esFecha(s.inicio)) return undefined;
   return {
     id: s.id, inicio: s.inicio, preguntaId: s.preguntaId, finTemporizador: null,
-    paso: ['responder', 'revisar', 'cierre'].includes(s.paso) ? s.paso : 'responder',
+    rev: Number.isInteger(s.rev) ? s.rev : 0,
+    paso: ['responder', 'revisar', 'repetir', 'cierre'].includes(s.paso) ? s.paso : 'responder',
     texto: texto(s.texto), trabas: leerTrabas(s.trabas), audios: leerListaDeAudios(s.audios),
     correcta: texto(s.correcta), fuente: texto(s.fuente), origen: texto(s.origen),
+    dichas: Array.isArray(s.dichas) ? s.dichas.filter((d) => typeof d === 'string') : [],
+    segundo: texto(s.segundo), segundoAudios: leerListaDeAudios(s.segundoAudios), repetida: s.repetida === true,
     intentoId: idONulo(s.intentoId), hechas: Array.isArray(s.hechas) ? s.hechas.filter(esId) : [],
     dondeQuede: texto(s.dondeQuede), mensaje: leerListaDeAudios(s.mensaje), siguiente: typeof s.siguiente === 'string' ? s.siguiente : null,
-    enlazar: s.enlazar !== false,
+    enlazar: s.enlazar !== false, padreSiguiente: idONulo(s.padreSiguiente),
   };
 }
 
@@ -157,9 +175,15 @@ function unir(a, b, alChocar = (gana) => gana) {
  * Repetir la misma importación no cambia nada.
  */
 export function combinar(actual, nuevo) {
-  const borradoresDe = (d) => d.ajustes.find((a) => a.clave === 'borradores')?.valor ?? {};
+  const valorDe = (d, clave) => d.ajustes.find((a) => a.clave === clave)?.valor;
+  const borradoresDe = (d) => valorDe(d, 'borradores') ?? {};
   const ajustes = new Map(actual.ajustes.map((a) => [a.clave, a]));
   const borradores = { ...borradoresDe(nuevo), ...borradoresDe(actual) };
+  // La respuesta que estaba a medias en el otro aparato se rescata como borrador.
+  const ajena = valorDe(nuevo, 'sesionActiva');
+  if (ajena && !ajena.intentoId && ajena.id !== valorDe(actual, 'sesionActiva')?.id && (ajena.texto?.trim() || ajena.audios?.length)) {
+    borradores[ajena.preguntaId] ??= { texto: ajena.texto, trabas: ajena.trabas, audios: ajena.audios };
+  }
   if (Object.keys(borradores).length) ajustes.set('borradores', { clave: 'borradores', valor: borradores });
   return {
     // Un texto escrito en una copia no se pierde porque la otra lo tenga vacío.
