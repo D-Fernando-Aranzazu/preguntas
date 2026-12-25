@@ -29,7 +29,9 @@ export const DOMINIOS = Object.freeze([
 
 /**
  * Calcula el estado después de calificar.
- * @param {null|{nivel:number, ultimo:string, vence:string}} previo null si nunca se respondió
+ * `comprobada` dice si alguna vez se recordó en un día posterior: explicar algo recién
+ * leído todavía no demuestra que se vaya a recordar.
+ * @param {null|{nivel:number, ultimo:string, vence:string, comprobada?:boolean}} previo null si nunca se respondió
  * @param {1|2|3|4} calificacion
  * @param {string} hoy día AAAA-MM-DD
  */
@@ -58,7 +60,8 @@ export function siguienteEstado(previo, calificacion, hoy) {
     }
   }
   const intervalo = INTERVALOS[nivel];
-  return { nivel, intervalo, ultimo: hoy, vence: sumarDias(hoy, intervalo) };
+  const comprobada = Boolean(previo && (previo.comprobada || (calificacion >= 3 && hoy > previo.ultimo)));
+  return { nivel, intervalo, ultimo: hoy, vence: sumarDias(hoy, intervalo), comprobada };
 }
 
 /**
@@ -84,7 +87,16 @@ export function previsiones(estado, hoy) {
   return CALIFICACIONES.map((c) => ({ ...c, intervalo: siguienteEstado(estado, c.valor, hoy).intervalo }));
 }
 
-/** 0 = sin responder … 5 = dominada. */
+/**
+ * 0 = sin responder … 5 = dominada. Una pregunta explicada un solo día no pasa de
+ * «Tomando forma», aunque vuelva en 7: firme es lo que se recordó otro día.
+ */
 export function dominio(estado) {
-  return estado === null ? 0 : estado.nivel + 1;
+  if (estado === null) return 0;
+  return estado.comprobada ? estado.nivel + 1 : Math.min(estado.nivel + 1, 2);
+}
+
+/** ¿Van tres veces seguidas sin salir? Suele ser señal de una pregunta muy grande. */
+export function seResiste(intentos) {
+  return intentos.length >= 3 && intentos.slice(-3).every((i) => i.calificacion <= 2);
 }

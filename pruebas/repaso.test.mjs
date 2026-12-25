@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { INTERVALOS, siguienteEstado, estadoDeRepaso, estaVencida, previsiones, dominio } from '../js/repaso.js';
+import { INTERVALOS, siguienteEstado, estadoDeRepaso, estaVencida, previsiones, dominio, seResiste } from '../js/repaso.js';
 import { dia, sumarDias, diasEntre, relativo } from '../js/fechas.js';
 
 const HOY = '2026-01-10';
@@ -89,8 +89,24 @@ test('previsiones dice cuándo volvería con cada calificación', () => {
 
 test('dominio va de 0 (sin responder) a 5 (dominada)', () => {
   assert.equal(dominio(null), 0);
-  assert.equal(dominio({ nivel: 0 }), 1);
-  assert.equal(dominio({ nivel: 4 }), 5);
+  assert.equal(dominio({ nivel: 0, comprobada: true }), 1);
+  assert.equal(dominio({ nivel: 4, comprobada: true }), 5);
+});
+
+test('lo explicado un solo día no pasa de «Tomando forma»; recordarlo otro día sí', () => {
+  const perfecto = siguienteEstado(null, 4, HOY);
+  assert.equal(perfecto.intervalo, 7, 'la fecha no cambia');
+  assert.equal(dominio(perfecto), 2);
+  assert.equal(dominio(siguienteEstado(perfecto, 4, HOY)), 2, 'repetirla el mismo día no demuestra nada');
+  assert.equal(dominio(siguienteEstado(perfecto, 3, perfecto.vence)), 4);
+  assert.equal(dominio(siguienteEstado(perfecto, 1, perfecto.vence)), 1);
+});
+
+test('seResiste: tres seguidas sin salir', () => {
+  const de = (...notas) => notas.map((calificacion) => ({ calificacion }));
+  assert.equal(seResiste(de(1, 2)), false);
+  assert.equal(seResiste(de(3, 1, 2, 1)), true);
+  assert.equal(seResiste(de(1, 1, 3, 2)), false);
 });
 
 test('las fechas cruzan mes, año y bisiesto', () => {

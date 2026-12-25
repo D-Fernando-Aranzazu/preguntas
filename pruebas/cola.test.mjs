@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { indexar, vencidas, abiertas, pendiente, elegirParaDiez, camino, descendientes, buscarIgual } from '../js/cola.js';
+import { indexar, vencidas, abiertas, pendiente, elegirParaDiez, pistaDe, camino, descendientes, buscarIgual } from '../js/cola.js';
 import { formarArboles } from '../js/ramas.js';
 import { sumarDias } from '../js/fechas.js';
 
@@ -40,27 +40,48 @@ test('borrar la siguiente no deja la app sin salida', () => {
   assert.equal(pendiente(indexar({ preguntas: [], intentos: [] })), null);
 });
 
-test('10 minutos: primero la pendiente; si hoy ya estrenó una, el repaso', () => {
-  const base = { preguntas: [p('a'), p('b'), p('c')], sesiones: [s(hace(5), 'b')] };
-  const antes = indexar({ ...base, intentos: [i('a', hace(10))] });
-  assert.equal(elegirParaDiez(antes, HOY), 'b');
-  const despues = indexar({ ...base, sesiones: [s(hace(0, 11), 'c')], intentos: [i('a', hace(10)), i('b', hace(0, 10))] });
-  assert.equal(elegirParaDiez(despues, HOY), 'a');
+test('10 minutos: primero el repaso vencido, aunque haya pendiente; «Retomar» sigue en la pendiente', () => {
+  const ix = indexar({ preguntas: [p('a'), p('b')], sesiones: [s(hace(5), 'b')], intentos: [i('a', hace(10))] });
+  assert.equal(elegirParaDiez(ix, HOY), 'a');
+  assert.equal(pendiente(ix), 'b');
+});
+
+test('10 minutos: un repaso que no salió no se repite enseguida si hay otra cosa', () => {
+  const preguntas = [p('a'), p('b'), p('c')];
+  const fallada = [i('a', hace(9)), i('a', hace(1), 1)];
+  assert.equal(elegirParaDiez(indexar({ preguntas, intentos: [...fallada, i('c', hace(5))] }), HOY), 'c');
+  assert.equal(elegirParaDiez(indexar({ preguntas, intentos: fallada, sesiones: [s(hace(1, 13), 'b')] }), HOY), 'b');
+  assert.equal(elegirParaDiez(indexar({ preguntas: [p('a')], intentos: fallada }), HOY), 'a', 'si es la única, se sirve');
+});
+
+test('10 minutos: tras cinco repasos seguidos toca la pendiente, salvo que haya muchos esperando', () => {
+  const ids = ['q', 'r', 't', 'u', 'v'];
+  const intentos = ids.flatMap((id, n) => [i(id, hace(40 - n)), i(id, hace(1, 9 + n), 1)]);
+  const preguntas = [...ids.map((id) => p(id)), p('nueva')];
+  assert.notEqual(elegirParaDiez(indexar({ preguntas, intentos }), HOY), 'nueva', 'quedan cinco: primero esos');
+  const tres = intentos.map((x) => (['q', 'r'].includes(x.preguntaId) ? { ...x, calificacion: 4 } : x));
+  assert.equal(elegirParaDiez(indexar({ preguntas, intentos: tres }), HOY), 'nueva');
+});
+
+test('la pista se conserva cuando un repaso cierra sin escribir otra', () => {
+  const pista = { ...s(hace(5), 'b'), dondeQuede: 'me falta el saludo' };
+  const preguntas = [p('a'), p('b')];
+  assert.equal(pistaDe(indexar({ preguntas, intentos: [], sesiones: [pista, s(hace(2), 'b')] }), 'b')?.dondeQuede, 'me falta el saludo');
+  assert.equal(pistaDe(indexar({ preguntas, intentos: [], sesiones: [pista, s(hace(3), 'a'), s(hace(2), 'b')] }), 'b'), null, 'era de otra vuelta');
 });
 
 test('10 minutos: sin pendiente sirve repaso; sin repaso sirve pendiente; sin nada, null', () => {
   assert.equal(elegirParaDiez(indexar({ preguntas: [p('a')], intentos: [i('a', hace(10))] }), HOY), 'a');
-  const estrenoHoy = indexar({ preguntas: [p('a'), p('b')], intentos: [i('a', hace(0))] });
-  assert.equal(elegirParaDiez(estrenoHoy, HOY), 'b');
+  assert.equal(elegirParaDiez(indexar({ preguntas: [p('a'), p('b')], intentos: [i('a', hace(0))] }), HOY), 'b');
   assert.equal(elegirParaDiez(indexar({ preguntas: [], intentos: [] }), HOY), null);
 });
 
-test('vencidas: la más antigua primero, sin borradas ni futuras', () => {
+test('vencidas: primero la que aún se puede recordar, sin borradas ni futuras', () => {
   const ix = indexar({
     preguntas: [p('a'), p('b'), p('c'), p('d', null, 1, { borrada: 1 })],
     intentos: [i('a', hace(5)), i('b', hace(20)), i('c', hace(1)), i('d', hace(40))],
   });
-  assert.deepEqual(vencidas(ix, HOY), ['b', 'a']);
+  assert.deepEqual(vencidas(ix, HOY), ['a', 'b']);
   assert.deepEqual(abiertas(ix), []);
 });
 

@@ -1,6 +1,6 @@
 // Decide qué pregunta sigue. Funciones puras sobre los datos ya leídos.
 
-import { dia } from './fechas.js';
+import { diasEntre } from './fechas.js';
 import { estadoDeRepaso, estaVencida } from './repaso.js';
 
 /**
@@ -82,12 +82,20 @@ export function descendientes(ix, id) {
   return fuera;
 }
 
-/** Repasos vencidos, el más antiguo primero. */
+/**
+ * Repasos vencidos, primero el que todavía es más fácil de recordar: el que lleva menos
+ * tiempo sin verse en proporción a su intervalo. Tras una ausencia larga eso rescata lo
+ * que aún se puede salvar y la vuelta no empieza por lo más olvidado, que ya no va a
+ * olvidarse más por esperar. Si empatan, va antes el de intervalo corto, más frágil.
+ */
 export function vencidas(ix, hoy) {
+  const atraso = (e) => diasEntre(e.ultimo, hoy) / e.intervalo;
   return [...ix.vivas.keys()]
     .filter((id) => estaVencida(ix.estados.get(id), hoy))
-    .sort((a, b) => ix.estados.get(a).vence.localeCompare(ix.estados.get(b).vence)
-      || ix.estados.get(a).nivel - ix.estados.get(b).nivel);
+    .sort((a, b) => {
+      const [x, y] = [ix.estados.get(a), ix.estados.get(b)];
+      return atraso(x) - atraso(y) || x.nivel - y.nivel || x.ultimo.localeCompare(y.ultimo);
+    });
 }
 
 /** Preguntas nunca respondidas, la más reciente primero. */
@@ -113,20 +121,42 @@ export function pendiente(ix) {
 }
 
 /**
- * "Tengo 10 minutos": primero la pendiente, luego el repaso vencido.
- * Como cada cierre deja una pregunta nueva, siempre habría pendiente y los
- * repasos nunca saldrían. Por eso, si hoy ya se estrenó una pregunta, el turno
- * es del repaso.
+ * La última pista («Dónde quedé») que se dejó para retomar esa pregunta. Una sesión de
+ * repaso puede cerrar sin escribir otra, así que se busca hacia atrás mientras la
+ * siguiente siga siendo la misma.
+ */
+export function pistaDe(ix, id) {
+  for (const s of [...ix.sesiones].reverse()) {
+    if (s.siguienteId !== id) return null;
+    if (s.dondeQuede || s.audios?.length) return s;
+  }
+  return null;
+}
+
+const REPASOS_SEGUIDOS = 5;
+const POCOS = 3;
+
+/**
+ * "Tengo 10 minutos": el repaso vencido y, si no hay, la pendiente. Dos excepciones
+ * evitan que lo nuevo deje de salir:
+ * - no sirve dos veces seguidas la misma si no salió: volvería todos los días y taparía el resto;
+ * - tras cinco repasos seguidos toca la pendiente, si no hay muchos esperando.
  */
 export function elegirParaDiez(ix, hoy) {
   const porRetomar = pendiente(ix);
   const repasos = vencidas(ix, hoy);
-  const yaEstrenoHoy = [...ix.vivas.keys()].some((id) => {
-    const primero = ix.intentos(id)[0];
-    return primero && dia(primero.fecha) === hoy;
-  });
-  if (porRetomar && !(yaEstrenoHoy && repasos.length)) return porRetomar;
-  return repasos[0] ?? porRetomar;
+  if (!repasos.length) return porRetomar;
+
+  const historia = [...ix.vivas.keys()]
+    .flatMap((id) => ix.intentos(id).map((i, n) => ({ id, fecha: i.fecha, repaso: n > 0, salio: i.calificacion >= 3 })))
+    .sort((a, b) => a.fecha - b.fecha);
+  const ultimos = historia.slice(-REPASOS_SEGUIDOS);
+  const soloRepasos = ultimos.length === REPASOS_SEGUIDOS && ultimos.every((i) => i.repaso);
+  if (porRetomar && soloRepasos && repasos.length <= POCOS) return porRetomar;
+
+  const ultima = historia.at(-1);
+  const otraVez = ultima.repaso && !ultima.salio ? ultima.id : null;
+  return repasos.find((id) => id !== otraVez) ?? porRetomar ?? repasos[0];
 }
 
 /** Busca una pregunta viva con el mismo texto, para no duplicarla. */
