@@ -1,10 +1,11 @@
 // Arranque y rutas. Cada pantalla vive en js/vistas/ y recibe un contexto `ctx`
 // con los datos recién leídos; ninguna guarda estado propio entre visitas.
 
-import { leerTodo } from './bd.js';
+import { leerAjustes, leerTodo } from './bd.js';
 import { indexar } from './cola.js';
 import { dia } from './fechas.js';
 import { avisar, guardarYa, h } from './dom.js';
+import { faltaCerrar } from './sesion.js';
 import { copiar } from './carpeta.js';
 import { inicio, diez, retomar } from './vistas/inicio.js';
 import { sesion, listo } from './vistas/sesion.js';
@@ -21,12 +22,15 @@ const PESTANAS = { inicio: 'inicio', nueva: 'nueva', arbol: 'arbol', libro: 'arb
 const vista = document.getElementById('vista');
 const nav = document.getElementById('navegacion');
 let turno = 0;
+let mostrada = '#/inicio'; // la ruta que de verdad está en pantalla
+let sesionMostrada = null;
 
 export async function leerContexto() {
   const datos = await leerTodo();
   const mapa = new Map(datos.ajustes.map((a) => [a.clave, a.valor]));
   const ix = indexar(datos);
   let s = mapa.get('sesionActiva') ?? null;
+  sesionMostrada = s;
   // Si su pregunta ya no existe (se borró o cambió la copia), esa sesión no se puede seguir.
   if (s && !ix.vivas.has(s.preguntaId)) s = null;
   return {
@@ -51,13 +55,21 @@ export async function mostrar() {
   const mio = ++turno;
   try {
     await guardarYa();
+  } catch (error) {
+    // Cambiar de pantalla borraría lo que no se pudo guardar: se queda donde está.
+    if (mio !== turno) return;
+    history.replaceState(null, '', mostrada);
+    avisarFallo(error);
+    return;
+  }
+  try {
     const [nombre = 'inicio', parametro] = location.hash.replace(/^#\/?/, '').split('/');
     const ctx = await leerContexto();
     if (mio !== turno) return;
 
     // El cierre es obligatorio: mientras falte, la app vuelve ahí. Capturar una
     // pregunta nueva sí se permite, para no perder una idea.
-    if (ctx.sesion?.paso === 'cierre' && !['sesion', 'nueva'].includes(nombre)) {
+    if (faltaCerrar(ctx.sesion) && !['sesion', 'nueva'].includes(nombre)) {
       irSinHistorial('sesion');
       return;
     }
@@ -69,6 +81,10 @@ export async function mostrar() {
     nav.hidden = enfocada;
     vista.className = [enfocada && 'sin-nav', 'ancha' in contenido.dataset && 'ancha'].filter(Boolean).join(' ');
     vista.replaceChildren(contenido);
+    // Al empezar a responder, un aviso de antes taparía los botones.
+    if (ruta === 'sesion' && !mostrada.startsWith('#/sesion')) document.querySelector('.aviso')?.remove();
+    mostrada = location.hash || '#/inicio';
+    ofrecerVersion?.();
     for (const a of nav.children) {
       if (a.hash === `#/${PESTANAS[ruta]}`) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
@@ -116,17 +132,26 @@ export async function instalar() {
 }
 
 // --- Sin conexión ---
+let ofrecerVersion = null; // espera a que no haya una sesión en pantalla
+const enSesion = () => /^#\/(sesion|nueva)/.test(mostrada);
 async function registrarServicio() {
   if (!('serviceWorker' in navigator)) return;
   let recargar = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (recargar) location.reload(); });
   try {
     const registro = await navigator.serviceWorker.register('sw.js');
-    const ofrecer = (sw) => avisar('Hay una versión nueva.', 'Actualizar', async () => {
-      await guardarYa();
-      recargar = true;
-      sw.postMessage('activar');
-    }, { fijo: true });
+    const ofrecer = (sw) => {
+      ofrecerVersion = () => {
+        if (enSesion()) return;
+        ofrecerVersion = null;
+        avisar('Hay una versión nueva.', 'Actualizar', async () => {
+          await guardarYa();
+          recargar = true;
+          sw.postMessage('activar');
+        }, { fijo: true });
+      };
+      ofrecerVersion();
+    };
     if (registro.waiting && navigator.serviceWorker.controller) ofrecer(registro.waiting);
     registro.addEventListener('updatefound', () => {
       const sw = registro.installing;
@@ -145,19 +170,29 @@ addEventListener('hashchange', () => {
   mostrar();
 });
 let diaMostrado = dia();
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') { guardarYa(); return; }
-  // La app quedó abierta de un día para otro: los repasos de hoy son otros.
-  if (dia() !== diaMostrado) {
-    diaMostrado = dia();
-    if (/^(#\/(inicio|repasos|arbol)?)?$/.test(location.hash)) mostrar();
-  }
-});
+/** Al volver a la aplicación, lo que se ve debe seguir siendo cierto. */
+async function alVolver() {
+  // Quedó abierta de un día para otro: los repasos de hoy son otros.
+  const otroDia = dia() !== diaMostrado && /^#\/(inicio|repasos|arbol)?$/.test(mostrada);
+  // O la sesión avanzó en otra ventana: seguir escribiendo aquí la pisaría.
+  const { sesionActiva } = await leerAjustes(['sesionActiva']);
+  const firma = (s) => (s ? `${s.id} ${s.preguntaId} ${s.rev ?? 0}` : '');
+  const otraVentana = /^#\/(inicio|sesion)?$/.test(mostrada) && firma(sesionActiva) !== firma(sesionMostrada);
+  diaMostrado = dia();
+  if (otroDia || otraVentana) mostrar();
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) guardarYa().catch(avisarFallo); else alVolver(); });
+addEventListener('focus', alVolver);
 addEventListener('pagehide', guardarYa);
-addEventListener('unhandledrejection', (e) => {
-  console.error(e.reason);
-  avisar(`No se pudo guardar: ${e.reason?.message ?? 'error desconocido'}. Copia tu texto antes de salir.`);
-});
+function avisarFallo(error) {
+  if (error?.name === 'SiguioEnOtraVentana') {
+    avisar(error.message, 'Ver lo último', mostrar, { fijo: true });
+    return;
+  }
+  console.error(error);
+  avisar(`No se pudo guardar: ${error?.message || 'error desconocido'}. Copia tu texto antes de salir.`);
+}
+addEventListener('unhandledrejection', (e) => { e.preventDefault(); avisarFallo(e.reason); });
 
 recibirCompartido();
 mostrar();

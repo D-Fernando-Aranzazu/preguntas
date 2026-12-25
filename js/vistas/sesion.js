@@ -1,9 +1,11 @@
-// Los tres pasos de una sesión (responder, revisar, cerrar) y la despedida.
+// Los pasos de una sesión (responder, revisar, repetir si no salió, cerrar) y la despedida.
 
-import { h, areaDeTexto, dialogo, guardarPronto, guardarYa } from '../dom.js';
-import { vencidas, abiertas, buscarIgual } from '../cola.js';
-import { DOMINIOS, estadoDeRepaso, previsiones, dominio, estaVencida } from '../repaso.js';
+import { h, areaDeTexto, dialogo, guardarPronto } from '../dom.js';
+import { vencidas, abiertas, buscarIgual, pistaDe } from '../cola.js';
+import { DOMINIOS, estadoDeRepaso, previsiones, dominio, estaVencida, seResiste } from '../repaso.js';
 import { faltantes } from '../comparar.js';
+import { conservarMarcas, medir, partirEnIdeas } from '../ideas.js';
+import { mejorExplicacion, sinMarcas } from '../libro.js';
 import { retoPara } from '../retos.js';
 import { paisaje } from '../paisaje.js';
 import { pedirPermiso } from '../carpeta.js';
@@ -11,19 +13,21 @@ import { MAX_MENSAJE, MAX_SEGUNDOS, reproductor } from '../voz.js';
 import { cavar, porqueAbierto, profundidad } from '../porques.js';
 import { panelDeVoz } from './voz.js';
 import { relativo } from '../fechas.js';
-import { persistir, pasarARevisar, cambiarPaso, calificar, parar, siguientePropuesta, cerrar, empezar, hayRespuesta } from '../sesion.js';
+import {
+  SiguioEnOtraVentana, persistir, pasarARevisar, cambiarPaso, calificar, terminarSegundo, parar, seguirCon, siguientePropuesta, cerrar, hayRespuesta,
+} from '../sesion.js';
 import { temporizador } from '../temporizador.js';
 import { PALABRAS } from '../palabras.js';
 import { irSinHistorial, mostrar, sePuedeInstalar, instalar } from '../app.js';
-import { arranques, diaDe, escribir, estaCompleta, explicacion, plural } from './comunes.js';
+import { arranques, diaDe, escribir, estaCompleta, explicacion, intentoCompleto, plural, resultado } from './comunes.js';
 
 export function sesion(ctx) {
   const s = ctx.sesion;
   if (!s) return irSinHistorial('inicio');
-  return { responder, revisar, cierre }[s.paso](ctx, s);
+  return { responder, revisar, repetir, cierre }[s.paso](ctx, s);
 }
 
-const autoguardar = (s) => guardarPronto('sesion', () => persistir(s));
+const autoguardar = (s) => guardarPronto('sesion', async () => { if (!await persistir(s)) throw new SiguioEnOtraVentana(); });
 
 /** Ctrl+Enter hace lo mismo que el botón principal, para el computador. */
 function conAtajo(el, accion) {
@@ -48,9 +52,12 @@ function unaVez(fn) {
 function responder(ctx, s) {
   const p = ctx.ix.vivas.get(s.preguntaId);
   const previos = ctx.ix.intentos(p.id);
-  const ultima = ctx.ix.sesiones.at(-1);
+  const pista = pistaDe(ctx.ix, p.id);
   const padre = ctx.ix.padreDe.get(p.id);
-  const delPadre = padre && ctx.ix.intentos(padre).at(-1);
+  // Si la anterior también toca hoy, leerla aquí arruinaría su repaso.
+  const delPadre = padre && !estaVencida(ctx.ix.estados.get(padre), ctx.hoy) && mejorExplicacion(ctx.ix.intentos(padre))?.intento;
+
+  const reto = retoPara(previos);
 
   const area = areaDeTexto({ id: 'respuesta', value: s.texto });
   const lista = h('ul.trabas.nota');
@@ -120,14 +127,16 @@ function responder(ctx, s) {
     h('div.cabecera',
       h('button.texto', {
         type: 'button',
-        onclick: unaVez(async () => { await voz.terminar(); if (await parar(s)) await mostrar(); else await irSinHistorial('inicio'); }),
+        onclick: unaVez(async () => { await voz.terminar(); if (await parar(ctx, s)) await mostrar(); else await irSinHistorial('inicio'); }),
       }, 'Parar aquí'),
       temporizador(s.finTemporizador)),
     h('h1.tuya', p.texto),
     previos.length
-      ? h('div.pila.junta', h('p.nota', `La explicaste ${diaDe(previos.at(-1).fecha)}. Hazlo sin mirar; al terminar verás las dos.`), h('p.reto', retoPara(previos.length)))
-      : ultima?.siguienteId === p.id && dondeQuedaste(ultima),
-    !previos.length && delPadre && hayRespuesta(delPadre) && h('details',
+      ? h('div.pila.junta', h('p.nota', hayRespuesta(previos.at(-1))
+        ? `La explicaste ${diaDe(previos.at(-1).fecha)}. Hazlo sin mirar; al terminar verás las dos.`
+        : `${diaDe(previos.at(-1).fecha).replace(/^./, (c) => c.toUpperCase())} todavía no la sabías. Prueba sin mirar.`), reto && h('p.reto', reto))
+      : pista && dondeQuedaste(pista),
+    !previos.length && delPadre && h('details',
       h('summary', 'Lo que explicaste en la pregunta anterior'),
       h('div.bloque', h('p.nota', ctx.ix.vivas.get(padre).texto), explicacion(delPadre))),
     h('div.campo.llena', h('div.fila.entre', h('label', { for: 'respuesta' }, 'Explícalo como si se lo contaras a un niño de 8 años'), hondura), area),
@@ -158,78 +167,188 @@ export function dondeQuedaste(ultima) {
 function revisar(ctx, s) {
   const p = ctx.ix.vivas.get(s.preguntaId);
   const previos = ctx.ix.intentos(p.id).filter((i) => i.id !== s.intentoId);
+  const actual = ctx.ix.intentos(p.id).find((i) => i.id === s.intentoId);
   const anterior = previos.at(-1);
   const estado = estadoDeRepaso(previos);
+  const respondio = Boolean(sinMarcas(s.texto) || s.audios?.length);
+  s.dichas ??= [];
 
   const campo = (clave, rotulo, ayuda) => {
     const area = areaDeTexto({ id: clave, value: s[clave], placeholder: ayuda });
-    area.addEventListener('input', () => { s[clave] = area.value; autoguardar(s); if (clave === 'correcta') contrastar(); });
+    area.addEventListener('input', () => { s[clave] = area.value; autoguardar(s); if (clave === 'correcta') { reunirIdeas(); pintarNotas(); } });
     return h('div.campo', h('label', { for: clave }, rotulo), area);
   };
-  // Lo que la respuesta correcta nombra y la tuya no: una pista para calificarte.
-  const contraste = h('p.contraste', { role: 'status' });
-  const contrastar = () => {
-    const faltan = hayRespuesta(s) ? faltantes(s.correcta, `${p.texto} ${s.texto}`) : [];
-    contraste.hidden = !faltan.length;
-    if (!faltan.length) return;
-    const lista = faltan.slice(0, 8).join(', ') + (faltan.length > 8 ? ` y ${faltan.length - 8} más` : '');
-    contraste.textContent = s.texto.trim()
-      ? `No nombraste: ${lista}. Tú decides si hacían falta.`
-      : `¿Dijiste algo de esto? ${lista}.`;
+
+  // --- La respuesta correcta, partida en ideas ---
+  let ideas = partirEnIdeas(s.correcta);
+  const lista = h('ul.ideas');
+  const guia = h('p.nota', { id: 'guia-ideas' });
+  const pintarIdeas = () => {
+    guia.hidden = !ideas.length;
+    guia.textContent = !respondio ? 'Esto es lo que habría que decir.'
+      : ideas.length > 1 ? 'Marca lo que sí dijiste, con esas palabras u otras.' : 'Márcala si la dijiste, con esas palabras u otras.';
+    lista.replaceChildren(...ideas.map((idea) => {
+      if (!respondio) return h('li.tuya', idea);
+      const casilla = h('input', { type: 'checkbox', checked: s.dichas.includes(idea) });
+      casilla.onchange = () => {
+        s.dichas = ideas.filter((x) => (x === idea ? casilla.checked : s.dichas.includes(x)));
+        autoguardar(s);
+        pintarNotas();
+      };
+      // Los términos de esa idea que no están en lo escrito: una pista, no un veredicto.
+      const faltan = s.texto.trim() ? faltantes(idea, `${p.texto} ${s.texto}`).slice(0, 5) : [];
+      return h('li', h('label.idea', casilla, h('span', h('span.tuya', idea),
+        faltan.length > 0 && h('span.nota', `${s.audios?.length ? 'En lo escrito no aparece' : 'No nombraste'}: ${faltan.join(', ')}`))));
+    }));
   };
-  contrastar();
-  const elegir = unaVez(async (valor) => { await calificar(ctx, s, valor); await mostrar(); });
+  const reunirIdeas = () => {
+    const nuevas = partirEnIdeas(s.correcta);
+    s.dichas = conservarMarcas(ideas, s.dichas, nuevas);
+    ideas = nuevas;
+    pintarIdeas();
+  };
+
+  // Si ya estaba escrita, la lista basta; el campo solo aparece para corregirla.
+  const correcta = campo('correcta', 'Respuesta correcta', 'Pega o escribe lo que habría que decir. Mejor pocas frases.');
+  const corregir = h('button.texto', {
+    type: 'button',
+    onclick: () => { correcta.hidden = false; corregir.remove(); titulo.remove(); correcta.querySelector('textarea').focus(); },
+  }, 'Corregir la respuesta');
+  const titulo = h('h2', 'Respuesta correcta');
+  correcta.hidden = ideas.length > 0;
+
+  // --- La calificación, hasta donde lo dicho la sostiene ---
+  const motivo = h('p.motivo', { role: 'status' });
+  const botones = h('div.calificar');
+  let medida = null;
+  const elegir = unaVez(async (valor) => {
+    if (valor > medida.tope) return;
+    await calificar(ctx, s, valor, ideas.map((texto) => ({ texto, dicha: respondio && s.dichas.includes(texto) })));
+    await mostrar();
+  });
+  const opciones = previsiones(estado, ctx.hoy).map((c) => {
+    const marca = h('span.solo-lector');
+    const boton = h('button.secundario', { type: 'button', onclick: () => elegir(c.valor) },
+      h('b', c.valor), h('span', c.nombre, marca), h('span', c.intervalo === 1 ? 'vuelve mañana' : `en ${c.intervalo} días`));
+    return { valor: c.valor, boton, marca };
+  });
+  botones.append(...opciones.map((o) => o.boton));
+  const pintarNotas = () => {
+    medida = medir({ total: ideas.length, dichas: s.dichas.length, respondio });
+    motivo.textContent = medida.motivo;
+    for (const { valor, boton, marca } of opciones) {
+      boton.disabled = valor > medida.tope;
+      boton.classList.toggle('sugerida', valor === medida.sugerida);
+      marca.textContent = valor === medida.sugerida ? ' (sugerida)' : '';
+    }
+  };
+  pintarIdeas();
+  pintarNotas();
 
   const vista = h('div.pila.amplia', { 'data-ancha': Boolean(anterior) },
     h('div.cabecera',
-      h('button.texto', { type: 'button', onclick: unaVez(async () => { await cambiarPaso(s, 'responder'); await mostrar(); }) }, 'Volver a mi respuesta'),
+      // Ya calificada, lo respondido queda como fue: se puede corregir la nota, no la respuesta.
+      actual
+        ? h('button.texto', { type: 'button', onclick: () => elegir(Math.min(actual.calificacion, medida.tope)) }, s.repetida ? 'Volver al cierre' : 'Taparla y seguir')
+        : h('button.texto', { type: 'button', onclick: unaVez(async () => { await cambiarPaso(s, 'responder'); await mostrar(); }) }, 'Volver a mi respuesta'),
       temporizador(s.finTemporizador)),
     h('h1.tuya', p.texto),
     h(`div.comparar${anterior ? '.dos' : ''}`,
       h('div.bloque.ahora', h('h2', 'Hoy'),
         explicacion(s, 'Todavía no lo sabías. Intentarlo primero ayuda a fijar lo que leas ahora.')),
       anterior && h('div.bloque', h('h2', diaDe(anterior.fecha).replace(/^./, (c) => c.toUpperCase())),
-        explicacion(anterior, 'Esa vez no lo sabías.'))),
+        h('p.nota', resultado(anterior)),
+        intentoCompleto(anterior, 'Esa vez no lo sabías.'))),
     h('div.pila',
-      h('p', 'Ahora sí: consulta y corrige.'),
-      campo('correcta', 'Respuesta correcta', 'Pega o escribe lo que te faltaba'),
-      contraste,
-      campo('fuente', 'Fuente', 'Enlace, libro o página'),
-      campo('origen', 'De dónde viene', 'El origen de la palabra o de la idea, si lo encontraste')),
+      ideas.length > 0 ? titulo : h('p', 'Ahora sí: consulta y corrige.'),
+      correcta,
+      h('div.pila.junta', guia, lista),
+      ideas.length > 0 && corregir),
+    h('details', { open: !s.correcta.trim() && Boolean(s.fuente || s.origen) },
+      h('summary', s.fuente || s.origen ? 'Ver la fuente y de dónde viene' : 'Anotar la fuente o de dónde viene'),
+      h('div.pila',
+        campo('fuente', 'Fuente', 'Enlace, libro o página'),
+        campo('origen', 'De dónde viene', 'El origen de la palabra o de la idea, si lo encontraste'))),
     h('div.pila',
       h('h2', '¿Qué tal lo explicaste?'),
-      h('div.calificar', previsiones(estado, ctx.hoy).map((c) => h('button.secundario', { type: 'button', onclick: () => elegir(c.valor) },
-        h('b', c.valor), h('span', c.nombre), h('span', c.intervalo === 1 ? 'vuelve mañana' : `en ${c.intervalo} días`))))));
+      motivo,
+      botones));
   vista.addEventListener('keydown', (e) => {
-    if (/^[1-4]$/.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey && !e.target.closest('textarea, input')) elegir(Number(e.key));
+    if (/^[1-4]$/.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey && !e.target.closest('textarea, input:not([type=checkbox])')) elegir(Number(e.key));
   });
   return vista;
 }
 
-// ------------------------------------------------------------------- 3. Cerrar
+// ------------------------------------------------------- 3. Repetir, si no salió
+
+/**
+ * Con la respuesta recién leída y ya tapada, se explica otra vez. No cambia la nota ni la
+ * fecha: sirve para irse habiéndola dicho bien una vez. Se puede saltar.
+ */
+function repetir(ctx, s) {
+  const p = ctx.ix.vivas.get(s.preguntaId);
+  s.segundo ??= '';
+  const area = areaDeTexto({ id: 'segundo', value: s.segundo });
+  const listo = h('button.principal', { type: 'button' }, 'Listo');
+  const saltar = h('button.texto', { type: 'button' }, 'Saltar esta vez');
+  const rotular = () => {
+    const hay = Boolean(s.segundo.trim() || s.segundoAudios.length);
+    listo.disabled = !hay;
+    saltar.hidden = hay;
+  };
+  const voz = panelDeVoz(s, { clave: 'segundoAudios', rotulo: 'Hablar', otraVez: 'Hablar más', maximo: MAX_SEGUNDOS, alCambiar: rotular });
+  area.addEventListener('input', () => { s.segundo = area.value; rotular(); autoguardar(s); });
+  const seguir = unaVez(async () => { await voz.terminar(); await terminarSegundo(ctx, s); await mostrar(); });
+  listo.onclick = seguir;
+  saltar.onclick = seguir;
+  rotular();
+
+  const vista = h('div.pila.responder',
+    h('div.cabecera',
+      h('button.texto', { type: 'button', onclick: unaVez(async () => { await voz.terminar(); await cambiarPaso(s, 'revisar'); await mostrar(); }) }, 'Ver la respuesta'),
+      temporizador(s.finTemporizador)),
+    h('h1.tuya', p.texto),
+    h('p.reto', 'La respuesta ya está tapada. Explícala otra vez, con tus palabras.'),
+    h('div.campo.llena', h('label', { for: 'segundo' }, 'Segundo intento'), area),
+    voz.clips,
+    h('div.barra-inferior', h('div.herramientas', voz.boton), listo, saltar));
+  vista.style.flex = '1';
+  vista.alMostrar = () => { if (matchMedia('(pointer: fine)').matches) area.focus(); };
+  return conAtajo(vista, () => { if (!listo.disabled) seguir(); });
+}
+
+// ------------------------------------------------------------------- 4. Cerrar
 
 function cierre(ctx, s) {
   const p = ctx.ix.vivas.get(s.preguntaId);
   s.siguiente ??= siguientePropuesta(ctx, s);
   const heredada = s.siguiente && buscarIgual(ctx.ix, s.siguiente);
+  // Tras un repaso, lo que se dejó dicho para la pendiente sigue sirviendo: no hay que
+  // escribir otra pista, y cerrar es un solo toque.
+  const pista = heredada && heredada !== p.id && pistaDe(ctx.ix, heredada);
+  const yaCerrable = () => Boolean(pista) && buscarIgual(ctx.ix, s.siguiente) === heredada;
 
   const quede = areaDeTexto({ id: 'quede', value: s.dondeQuede, placeholder: 'Entendí…, me falta…' });
   const siguiente = areaDeTexto({ id: 'siguiente', value: s.siguiente, placeholder: '¿Por qué…?' });
   const enlazar = h('input', { type: 'checkbox', checked: s.enlazar });
-  const casilla = h('label.casilla', enlazar, h('span', 'Sale de la pregunta que acabo de trabajar'));
+  const deCual = h('span');
+  const casilla = h('label.casilla', enlazar, deCual);
   const error = h('p.error', { hidden: true, role: 'alert' });
 
   // Un minuto basta: es una pista, no otra explicación.
   const mensaje = panelDeVoz(s, {
     clave: 'mensaje', rotulo: 'O dímelo en voz alta', maximo: MAX_MENSAJE, clase: 'secundario', alCambiar: () => { error.hidden = true; },
   });
-  const abierto = porqueAbierto(s.texto);
 
   const comienzos = arranques(siguiente);
+  const rotuloQuede = h('label', { for: 'quede' });
   const refrescar = () => {
     const texto = siguiente.value.trim();
     casilla.hidden = !texto || Boolean(buscarIgual(ctx.ix, texto));
+    const origen = ctx.ix.vivas.get(s.padreSiguiente);
+    deCual.textContent = origen && origen !== p ? `Sale de «${origen.texto}»` : 'Sale de la pregunta que acabo de trabajar';
     comienzos.hidden = Boolean(texto); // ya no hacen falta: el botón de cerrar queda más cerca
+    rotuloQuede.textContent = yaCerrable() ? 'Dónde quedé (si cambió algo)' : 'Dónde quedé';
   };
   quede.addEventListener('input', () => { s.dondeQuede = quede.value; error.hidden = true; autoguardar(s); });
   siguiente.addEventListener('input', () => { s.siguiente = siguiente.value; error.hidden = true; refrescar(); autoguardar(s); });
@@ -238,7 +357,7 @@ function cierre(ctx, s) {
 
   const terminar = unaVez(async () => {
     await mensaje.terminar();
-    const falla = !s.dondeQuede.trim() && !s.mensaje.length
+    const falla = !s.dondeQuede.trim() && !s.mensaje.length && !yaCerrable()
       ? [quede, 'Falta «Dónde quedé». Media frase, escrita o hablada, alcanza: es la pista para volver.']
       : !estaCompleta(s.siguiente) && [siguiente, 'Falta la siguiente pregunta. Es lo primero que verás al volver.'];
     if (falla) {
@@ -254,50 +373,64 @@ function cierre(ctx, s) {
     await irSinHistorial('listo');
   });
 
-  const usar = (texto) => { escribir(siguiente, texto); siguiente.focus(); siguiente.setSelectionRange(texto.length, texto.length); };
-  const notas = s.trabas.filter((t) => t.nota && !buscarIgual(ctx.ix, t.nota));
+  /** Escribe la siguiente pregunta; `de` es la que la provocó, si no fue la última. */
+  const usar = (texto, de = null) => {
+    mostrarCampo();
+    s.padreSiguiente = de;
+    escribir(siguiente, texto);
+    siguiente.focus();
+    siguiente.setSelectionRange(texto.length, texto.length);
+  };
+
+  // Lo que quedó abierto en esta sesión: atascos con nota y porqués sin responder.
+  const hechas = s.hechas.flatMap((id) => ctx.ix.intentos(id).filter((i) => i.sesionId === s.id));
+  const enJuego = s.intentoId ? hechas : [...hechas, { ...s, preguntaId: p.id }];
+  const nuevas = (lista) => [...new Map(lista.filter(([t]) => t && !buscarIgual(ctx.ix, t)).map((x) => [x[0], x])).values()];
+  const notas = nuevas(enJuego.flatMap((i) => i.trabas.map((t) => [t.nota, i.preguntaId])));
+  const abiertos = nuevas(enJuego.map((i) => [porqueAbierto(i.texto), i.preguntaId])).filter(([t]) => t !== s.siguiente);
+  const propuesta = porqueAbierto(s.texto) === s.siguiente && s.siguiente;
   const otras = abiertas(ctx.ix).filter((id) => id !== p.id && id !== heredada).slice(0, 3);
   const quedan = vencidas(ctx.ix, ctx.hoy).filter((id) => id !== p.id);
+  const fichas = (lista, alUsar) => h('div.fichas', lista.map(([t, de]) => h('button.ficha', { type: 'button', onclick: () => alUsar(t, de) }, t)));
+
+  // La que ya estaba abierta se lee, no se edita: basta dejarla o pedir otra.
+  const campoSiguiente = h('div.campo', { hidden: Boolean(heredada) }, h('label', { for: 'siguiente' }, 'Siguiente pregunta'),
+    propuesta && h('p.nota', 'Hasta ahí llegaron tus porqués. Cámbiala si no suena como tuya.'),
+    siguiente, casilla, comienzos);
+  const espera = heredada && h('div.pila.junta', h('h2', 'Te espera'), h('p.tuya', s.siguiente),
+    h('button.texto', { type: 'button', onclick: () => usar('') }, 'Poner otra pregunta'));
+  function mostrarCampo() {
+    campoSiguiente.hidden = false;
+    if (espera) espera.hidden = true;
+  }
 
   return conAtajo(h('div.pila.amplia',
     h('div.cabecera',
       s.intentoId
-        ? h('button.texto', { type: 'button', onclick: unaVez(async () => { await cambiarPaso(s, 'revisar'); await mostrar(); }) }, 'Corregir la calificación')
-        : h('button.texto', { type: 'button', onclick: unaVez(async () => { await cambiarPaso(s, 'responder'); await mostrar(); }) }, 'Seguir respondiendo'),
+        ? h('button.texto', { type: 'button', onclick: unaVez(async () => { await mensaje.terminar(); await cambiarPaso(s, 'revisar'); await mostrar(); }) }, 'Corregir la calificación')
+        : h('button.texto', { type: 'button', onclick: unaVez(async () => { await mensaje.terminar(); await cambiarPaso(s, 'responder'); await mostrar(); }) }, 'Seguir respondiendo'),
       temporizador(s.finTemporizador)),
-    h('div.pila.junta', h('h1', 'Dos líneas y cierras'), h('p.tenue', 'Se las dejas a quien va a volver: tú.')),
-    h('div.campo', h('label', { for: 'quede' }, 'Dónde quedé'), quede, mensaje.boton, mensaje.clips),
-    h('div.campo', h('label', { for: 'siguiente' }, 'Siguiente pregunta'),
-      heredada && h('p.nota', 'Es la que tenías abierta. Déjala o escribe otra.'),
-      !heredada && abierto && s.siguiente === abierto && h('p.nota', 'Hasta ahí llegaron tus porqués. Cámbiala si no suena como tuya.'),
-      siguiente, casilla),
-    heredada && abierto && !buscarIgual(ctx.ix, abierto) && h('div.pila.junta', h('p.nota', 'Hasta aquí llegaron tus porqués. Puede ser la siguiente:'),
-      h('div.fichas', h('button.ficha', { type: 'button', onclick: () => usar(abierto) }, abierto))),
-    notas.length > 0 && h('div.pila.junta', h('p.nota', 'Lo que te trabó puede ser la siguiente:'),
-      h('div.fichas', notas.map((t) => h('button.ficha', { type: 'button', onclick: () => usar(t.nota) }, t.nota)))),
-    comienzos,
+    pista
+      ? h('div.pila.junta', h('h1', 'Ya puedes cerrar'), h('p.tenue', 'Lo que dejaste abierto sigue esperándote.'))
+      : h('div.pila.junta', h('h1', 'Dos líneas y cierras'), h('p.tenue', 'Se las dejas a quien va a volver: tú.')),
+    s.intentoId && seResiste(ctx.ix.intentos(p.id)) && h('p.reto', 'Esta ya no salió tres veces seguidas. Suele servir preguntar algo más pequeño: ¿qué parte falta?'),
+    pista && espera,
+    h('div.campo', rotuloQuede, pista && h('p.nota', 'Te sigue sirviendo lo de la última vez.'), pista && dondeQuedaste(pista), quede, mensaje.boton, mensaje.clips),
+    !pista && espera,
+    campoSiguiente,
+    abiertos.length > 0 && h('div.pila.junta', h('p.nota', 'Hasta aquí llegaron tus porqués. Puede ser la siguiente:'), fichas(abiertos, usar)),
+    notas.length > 0 && h('div.pila.junta', h('p.nota', 'Lo que te trabó puede ser la siguiente:'), fichas(notas, usar)),
     otras.length > 0 && h('details', h('summary', 'Elegir una que ya tienes abierta'),
-      h('div.fichas', otras.map((id) => ctx.ix.vivas.get(id).texto).map((t) => h('button.ficha', { type: 'button', onclick: () => usar(t) }, t)))),
+      fichas(otras.map((id) => [ctx.ix.vivas.get(id).texto]), usar)),
     error,
     h('button.principal', { type: 'button', onclick: terminar }, 'Cerrar sesión'),
     s.intentoId && quedan.length > 0 && h('button.texto', {
       type: 'button',
-      onclick: unaVez(async () => {
-        await mensaje.terminar();
-        await guardarYa();
-        // Misma sesión, otra pregunta: el cierre se hace una sola vez, al final.
-        s.paso = 'responder';
-        s.texto = '';
-        s.audios = [];
-        s.trabas = [];
-        s.siguiente = null;
-        await empezar(ctx, quedan[0]);
-        await mostrar();
-      }),
+      onclick: unaVez(async () => { await mensaje.terminar(); await seguirCon(ctx, s, quedan[0]); await mostrar(); }),
     }, `Antes de cerrar, repasar otra (${plural(quedan.length, 'queda', 'quedan')})`)), terminar);
 }
 
-// ---------------------------------------------------------------- 4. Despedida
+// ---------------------------------------------------------------- 5. Despedida
 
 export function listo(ctx) {
   const ultima = ctx.ix.sesiones.at(-1);
@@ -315,7 +448,6 @@ export function listo(ctx) {
   // El árbol crece delante de ti: solo lo que cambió en esta sesión.
   const arbol = paisaje(ctx.ix, { siguiente: siguiente.id, clase: '.bajo' });
   const primero = arbol.momentos.findIndex((m) => m >= ultima.inicio);
-  const total = ctx.datos.intentos.length;
 
   const vista = h('div.pila.amplia',
     h('h1', 'Listo. Puedes cerrar la aplicación.'),
@@ -323,8 +455,7 @@ export function listo(ctx) {
     h('div.pila.junta', h('p.tenue', 'Cuando vuelvas te espera:'), h('p.tuya.grande', siguiente.texto)),
     trabajadas.length > 0 && h('ul.pila.junta.nota',
       trabajadas.map(({ p, estado, subio, hondo }) => h('li', `«${p.texto}» ${subio ? `subió a ${DOMINIOS[dominio(estado)].toLowerCase()} y ` : ''}vuelve ${relativo(estado.vence, ctx.hoy)}.`
-        + (hondo > 1 ? ` Bajaste ${hondo} porqués seguidos.` : ''))),
-      total > 1 && h('li', `Ya llevas ${total} explicaciones en `, h('a', { href: '#/libro' }, 'tu libro'), '.')),
+        + (hondo > 1 ? ` Bajaste ${hondo} porqués seguidos.` : '')))),
     ctx.ajuste('palabras', true) && h('div.pila.junta.palabra', h('h2', palabra), h('p', origen),
       h('a.texto', { href: '#/nueva' }, 'Me dejó una pregunta')),
     h('div.fila',

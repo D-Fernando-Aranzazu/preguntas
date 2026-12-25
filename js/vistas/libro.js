@@ -16,10 +16,11 @@ export function libro(ctx) {
   const toca = (p) => estaVencida(ctx.ix.estados.get(p.id), ctx.hoy);
   const algunaToca = capitulos.some((c) => c.entradas.some((e) => toca(e.p)));
 
-  const entrada = ({ p, intento }, esRaiz) => {
+  const entrada = ({ p, intento, recienLeida }, esRaiz) => {
     const texto = sinMarcas(intento.texto);
     const extras = [
       intento.audios?.length > 0 && h('div.fila', intento.audios.map((a) => reproductor(a))),
+      recienLeida && h('p.nota', 'Explicada recién leída la respuesta.'),
       p.origen && h('p.nota', `De dónde viene: ${p.origen}`),
     ];
     const cuerpo = h('div.pila.junta', texto && conTrabas(texto), extras);

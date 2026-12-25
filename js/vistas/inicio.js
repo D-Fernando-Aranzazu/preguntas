@@ -1,33 +1,35 @@
 // Pantalla de inicio: retomar, diez minutos y cuántos repasos hay. Nada más.
 
-import { h, svg } from '../dom.js';
-import { pendiente, elegirParaDiez, vencidas, camino } from '../cola.js';
+import { avisar, h, svg } from '../dom.js';
+import { pendiente, elegirParaDiez, vencidas, camino, indexar, pistaDe } from '../cola.js';
 import { diasEntre, dia } from '../fechas.js';
 import { dominio } from '../repaso.js';
 import { DIAS_ENTRE_RESPALDOS } from '../respaldo.js';
-import { empezar, hayRespuesta } from '../sesion.js';
+import { empezar, hayAvance } from '../sesion.js';
 import { paisaje } from '../paisaje.js';
-import { indexar } from '../cola.js';
 import { irSinHistorial, ir } from '../app.js';
 import { formulario } from './formulario.js';
 import { abrirFila, guardarCopia } from './ajustes.js';
 import { dondeQuedaste } from './sesion.js';
 import { copiar, estadoDeCarpeta } from '../carpeta.js';
-import { avisar } from '../dom.js';
 import { PORQUE } from '../porques.js';
 import { plural } from './comunes.js';
 
 const DIAS_DE_AUSENCIA = 3;
 
+/** Lo que está a medias va primero; abrir una pregunta y salir sin escribir no cuenta. */
+const enCurso = (ctx) => (hayAvance(ctx.sesion) ? ctx.sesion.preguntaId : null);
+const paraRetomar = (ctx) => enCurso(ctx) ?? pendiente(ctx.ix);
+const paraDiez = (ctx) => enCurso(ctx) ?? elegirParaDiez(ctx.ix, ctx.hoy);
+
 export async function inicio(ctx) {
-  const { ix, hoy, sesion } = ctx;
+  const { ix, hoy } = ctx;
   if (!ix.vivas.size) return bienvenida(ctx);
 
-  const id = sesion?.preguntaId ?? pendiente(ix);
+  const id = paraRetomar(ctx);
   const ultima = ix.sesiones.at(-1);
   const repasos = vencidas(ix, hoy).length;
-
-  const aMedias = sesion && hayRespuesta(sesion);
+  const pista = id && pistaDe(ix, id);
 
   return h('div.inicio',
     h('h1.solo-lector', 'Inicio'),
@@ -39,18 +41,26 @@ export async function inicio(ctx) {
           h('button.retomar', { type: 'button', onclick: () => ir('retomar') },
             h('span.rotulo', 'Retomar'),
             h('span.tuya', ix.vivas.get(id).texto)),
-          aMedias
+          enCurso(ctx)
             ? h('p.tenue', 'Dejaste la respuesta a medias. Está guardada.')
-            : ultima?.siguienteId === id && dondeQuedaste(ultima))
+            : pista && dondeQuedaste(pista))
         : h('div.pila', h('h2', 'No dejaste nada abierto'),
           h('a.boton.secundario', { href: '#/nueva' }, 'Escribir una pregunta')),
-      h('button.principal.diez', { type: 'button', onclick: () => ir('diez') }, 'Tengo 10 minutos'),
+      h('button.principal.diez', { type: 'button', onclick: () => ir('diez') }, 'Tengo 10 minutos',
+        h('span', queSirve(ctx, id))),
       repasos
         ? h('a.texto', { href: '#/repasos' }, repasos > 5
           ? `${repasos} repasos hoy. Con uno basta.`
           : plural(repasos, 'repaso hoy', 'repasos hoy'))
         : h('p.tenue', 'Sin repasos hoy')),
     await avisoDeCarpeta(ctx) ?? recordatorioDeCopia(ctx));
+}
+
+/** Qué sale al tocar «Tengo 10 minutos», para que no sea el mismo botón dos veces. */
+function queSirve(ctx, arriba) {
+  const id = paraDiez(ctx);
+  if (!id) return 'para escribir una pregunta';
+  return id === arriba ? 'para la de arriba' : 'para repasar una que ya explicaste';
 }
 
 /** Tras varios días fuera: sin regaño, y con el camino de vuelta a la vista. */
@@ -136,14 +146,14 @@ function recordatorioDeCopia(ctx) {
 }
 
 export async function diez(ctx) {
-  const id = ctx.sesion?.preguntaId ?? elegirParaDiez(ctx.ix, ctx.hoy);
+  const id = paraDiez(ctx);
   if (!id) return irSinHistorial('nueva');
   await empezar(ctx, id, { diez: true });
   return irSinHistorial('sesion');
 }
 
 export async function retomar(ctx, elegida) {
-  const id = elegida ?? ctx.sesion?.preguntaId ?? pendiente(ctx.ix);
+  const id = elegida ?? paraRetomar(ctx);
   if (!ctx.ix.vivas.has(id)) return irSinHistorial('inicio');
   await empezar(ctx, id);
   return irSinHistorial('sesion');

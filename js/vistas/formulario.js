@@ -4,6 +4,7 @@ import { h, areaDeTexto, avisar, guardarPronto, guardarYa } from '../dom.js';
 import { guardar, guardarAjuste, nuevoId } from '../bd.js';
 import { buscarIgual, descendientes } from '../cola.js';
 import { ir, irSinHistorial } from '../app.js';
+import { faltaCerrar, persistir } from '../sesion.js';
 import { arranques, elegirPadre, estaCompleta } from './comunes.js';
 
 export function nueva(ctx, padreId) {
@@ -65,7 +66,9 @@ export function formulario(ctx, { p = null, padreId = null, primera = false } = 
     resumir();
   };
   otro.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); otro.blur(); } };
-  otro.onblur = crearTema;
+  // Tocar «Guardar» también saca el cursor de aquí: el envío espera a que el tema exista.
+  let creando = Promise.resolve();
+  otro.onblur = () => { creando = crearTema(); };
   // Plegado dice lo elegido; así capturar una idea es escribir y guardar.
   const resumen = h('summary');
   const resumir = () => {
@@ -111,7 +114,8 @@ export function formulario(ctx, { p = null, padreId = null, primera = false } = 
     }
     enCurso = true;
     try {
-      if (document.activeElement === otro) await crearTema();
+      if (document.activeElement === otro) otro.blur();
+      await creando;
       await guardarYa();
       const ahora = Date.now();
       const registro = {
@@ -120,9 +124,16 @@ export function formulario(ctx, { p = null, padreId = null, primera = false } = 
         temaId: datos.temaId, padreId: datos.padreId, modificada: ahora,
       };
       await guardar({ preguntas: [registro], ajustes: [{ clave: 'ultimoTema', valor: datos.temaId }] }, p ? [] : ['nueva']);
+      // Si esa pregunta está a medio revisar, su sesión ya cargó la fuente anterior y la devolvería.
+      if (p && ctx.sesion?.preguntaId === p.id && ctx.sesion.fuente === p.fuente) await persistir(Object.assign(ctx.sesion, { fuente: registro.fuente }));
       if (responder) ir(`retomar/${registro.id}`);
       else if (p) irSinHistorial(`pregunta/${p.id}`);
-      else { avisar('Pregunta guardada en tu árbol.', 'Verla', () => ir(`pregunta/${registro.id}`)); ir('inicio'); }
+      else {
+        // Con un cierre pendiente la aplicación vuelve a él: «Verla» no llevaría a ninguna parte.
+        const verla = faltaCerrar(ctx.sesion) ? [] : ['Verla', () => ir(`pregunta/${registro.id}`)];
+        ir('inicio');
+        avisar('Pregunta guardada en tu árbol.', ...verla);
+      }
     } finally { enCurso = false; }
   };
 

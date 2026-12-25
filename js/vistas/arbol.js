@@ -92,9 +92,9 @@ export function arbol(ctx) {
     plegable,
     h('details', h('summary', 'Qué significan las hojas'), h('div.pila.junta',
       h('p', 'Toca una rama para ver su pregunta; con dos dedos la acercas.'),
-      h('p', 'Una yema cerrada es una pregunta sin responder. Con cada nivel que gana le sale otro par de hojas, y más claras. Cuando la dominas, da fruto.'),
+      h('p', 'Una yema cerrada es una pregunta sin responder. Con cada nivel que gana le sale otro par de hojas, y más claras. Para pasar de «Tomando forma» hay que recordarla otro día. Dominada, da fruto.'),
       h('p', 'Las raíces crecen hacia abajo con cada «¿Y por qué?» que respondes.'),
-      h('ul.leyenda', DOMINIOS.map((nombre, n) => h('li', punto(n ? { nivel: n - 1 } : null), nombre))))));
+      h('ul.leyenda', DOMINIOS.map((nombre, n) => h('li', punto(n ? { nivel: n - 1, comprobada: true } : null), nombre))))));
   vista.alMostrar = aplicar;
   return vista;
 }

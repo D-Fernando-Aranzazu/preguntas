@@ -202,6 +202,7 @@ nav a[aria-current] { color: var(--texto); font-weight: 600; box-shadow: inset 0
 .retomar .rotulo { display: block; color: var(--acento); font-weight: 600; margin-bottom: .3rem; }
 .retomar .tuya { display: block; hyphens: auto; font-size: min(1.75rem, 9.5vw); line-height: 1.28; font-weight: 500; text-wrap: pretty; }
 .diez { width: 100%; min-height: 5.5rem; font-size: 1.35rem; border-radius: 1.1rem; }
+.diez span { display: block; font-size: .95rem; font-weight: 400; }
 
 /* Sesión */
 .cabecera { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; min-height: 2.75rem; }
@@ -236,7 +237,18 @@ nav a[aria-current] { color: var(--texto); font-weight: 600; box-shadow: inset 0
 .comparar { display: grid; gap: 1.5rem; }
 .bloque { display: flex; flex-direction: column; gap: .4rem; border-left: 3px solid var(--linea); padding-left: 1rem; }
 .bloque.ahora { border-color: var(--acento); }
+/* La respuesta correcta en ideas: se lee como texto y cada una se puede marcar */
+#correcta { max-height: 17rem; overflow-y: auto; }
+.ideas li + li { border-top: 1px solid var(--linea); }
+.ideas li { padding: .7rem 0; }
+.idea { display: flex; gap: .8rem; align-items: flex-start; cursor: pointer; }
+.idea input { margin-top: .22rem; }
+.idea > span { min-width: 0; display: flex; flex-direction: column; gap: .2rem; }
+.idea:has(:checked) .nota { visibility: hidden; } /* ya decidiste; sin mover el resto */
 .calificar { display: grid; gap: .6rem; }
+.calificar .sugerida { border: 2px solid var(--acento); }
+.calificar button:disabled { border-color: var(--linea); color: var(--tenue); cursor: default; }
+.calificar button:disabled b, .calificar button:disabled span { opacity: .6; }
 .calificar button { display: flex; align-items: center; gap: .9rem; text-align: left; min-height: 3.6rem; }
 .calificar b { font-size: 1.25rem; width: 1.2rem; }
 .calificar span:last-child { margin-left: auto; color: var(--tenue); font-size: .88rem; white-space: nowrap; }
@@ -350,7 +362,6 @@ figure { margin: 0; display: flex; flex-direction: column; gap: .6rem; }
 .grabando::before { background: currentColor; transform: scale(calc(.75 + var(--nivel, 0) * .95)); transition: transform .12s linear; }
 .clip { display: inline-flex; align-items: center; gap: .9rem; }
 .reto { border-left: 3px solid var(--acento); padding-left: .8rem; }
-.contraste { border-left: 3px solid var(--acento); padding-left: .8rem; }
 p.tuya.grande { font-size: 1.35rem; line-height: 1.35; font-weight: 500; }
 
 /* Libro */

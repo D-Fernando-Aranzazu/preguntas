@@ -3,8 +3,9 @@
 import { h, svg, dialogo } from '../dom.js';
 import { reproductor } from '../voz.js';
 import { PORQUE, niveles } from '../porques.js';
-import { DOMINIOS, dominio } from '../repaso.js';
+import { CALIFICACIONES, DOMINIOS, dominio } from '../repaso.js';
 import { relativo, dia } from '../fechas.js';
+import { cuentaDeIdeas } from '../ideas.js';
 
 export const ARRANQUES = [
   ['¿Por qué…?', '¿Por qué '],
@@ -70,6 +71,17 @@ export function explicacion({ texto, trabas = [], audios = [] }, siVacia) {
     audios.length > 0 && h('div.fila', audios.map((a) => reproductor(a))));
 }
 
+/** Cómo salió una explicación: «Bien, 4 de 5 ideas». */
+export const resultado = (intento) => [CALIFICACIONES[intento.calificacion - 1].nombre, cuentaDeIdeas(intento)].filter(Boolean).join(', ');
+
+/** Un intento completo: lo que dijo de memoria y, si lo hubo, el segundo intento. */
+export function intentoCompleto(intento, siVacia) {
+  return [
+    explicacion(intento, siVacia),
+    intento.segundo && h('div.segundo', h('p.nota', 'Segundo intento, recién leída la respuesta:'), explicacion(intento.segundo)),
+  ];
+}
+
 export function punto(estado) {
   const d = dominio(estado);
   return svg('svg', { class: 'punto', viewBox: '0 0 16 16', 'aria-hidden': 'true' },
@@ -96,7 +108,7 @@ export function buscar(ix, texto, { incluirExplicaciones = false } = {}) {
   return [...ix.vivas.values()]
     .filter((p) => {
       const donde = simple(incluirExplicaciones
-        ? [p.texto, p.correcta, p.origen, ...ix.intentos(p.id).map((i) => i.texto)].join(' ')
+        ? [p.texto, p.correcta, p.origen, ...ix.intentos(p.id).flatMap((i) => [i.texto, i.segundo?.texto ?? ''])].join(' ')
         : p.texto);
       return palabras.every((w) => donde.includes(w));
     })

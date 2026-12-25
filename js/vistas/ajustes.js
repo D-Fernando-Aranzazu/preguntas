@@ -235,6 +235,7 @@ function temas(ctx) {
         e.preventDefault();
         const nombre = nuevo.value.trim();
         if (!nombre) return;
+        if (ctx.ix.temas.some((t) => t.nombre.toLowerCase() === nombre.toLowerCase())) { avisar('Ya tienes ese tema.'); return; }
         await guardarTema({ id: nuevoId(), nombre, orden: ctx.datos.temas.length, borrada: null });
         await mostrar();
       },
@@ -265,6 +266,8 @@ function apariencia(ctx) {
 function acerca() {
   return fila('Cómo decide qué toca', '1, 3, 7, 16 y 35 días',
     h('p', 'Según tu calificación, cada pregunta vuelve en 1, 3, 7, 16 o 35 días. Si te ausentas y al volver aún la sabes, ese tiempo cuenta a tu favor.'),
-    h('p', '«Tengo 10 minutos» sirve la pregunta que dejaste. Si hoy ya respondiste una nueva, sirve un repaso.'),
+    h('p', '«Retomar» abre la pregunta que dejaste pendiente. «Tengo 10 minutos» sirve un repaso; si no hay, la pendiente.'),
+    h('p', 'Si una no sale, la vez siguiente te da otra. Tras cinco repasos seguidos sirve la pendiente, si quedan pocos por repasar, para que siempre entre algo nuevo.'),
+    h('p', 'Si se juntaron muchos, empieza por los que todavía es más fácil recordar.'),
     h('p.nota', 'Sin cuentas, sin rastreadores y sin conexión a ningún servidor.'));
 }
