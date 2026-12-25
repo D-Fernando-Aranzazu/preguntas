@@ -10,6 +10,7 @@ test('una respuesta se parte en oraciones, sin romper siglas, números ni abrevi
     'nadie pensó en desconfiar.',
   ]);
   assert.deepEqual(partirEnIdeas('No. ARP no autentica.'), ['No. ARP no autentica.']);
+  assert.deepEqual(partirEnIdeas('La tabla guarda lo último. Nadie verifica.'), ['La tabla guarda lo último.', 'Nadie verifica.']);
   assert.deepEqual(partirEnIdeas('  \n '), []);
 });
 

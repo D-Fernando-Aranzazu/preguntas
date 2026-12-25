@@ -133,7 +133,7 @@ async function avisoDeCarpeta(ctx) {
       const r = await copiar({ pedir: true });
       await irSinHistorial('inicio');
       if (r.estado === 'al-dia') avisar('Copia al día.');
-    } }, 'Actualizar')) : null;
+    } }, 'Copiar ahora')) : null;
 }
 
 function recordatorioDeCopia(ctx) {

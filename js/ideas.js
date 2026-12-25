@@ -41,10 +41,11 @@ function oraciones(texto) {
     desde = fin;
   }
   partes.push(texto.slice(desde).trim());
-  // «No.» o «Sí, claro.» no son una idea aparte: van con su vecina.
+  // «No.» no es una idea aparte y una pregunta corta tampoco: van con lo que sigue.
   return partes.filter(Boolean).reduce((lista, parte) => {
     const previa = lista.at(-1);
-    if (previa !== undefined && ((palabras(parte) < 3 && !/\?$/.test(parte)) || palabras(previa) < 3)) lista[lista.length - 1] = `${previa} ${parte}`;
+    const enganchada = previa !== undefined && (palabras(previa) < 2 || (/\?$/.test(previa) && palabras(previa) < 5));
+    if (enganchada || (previa !== undefined && palabras(parte) < 2)) lista[lista.length - 1] = `${previa} ${parte}`;
     else lista.push(parte);
     return lista;
   }, []);
@@ -79,7 +80,7 @@ export function conservarMarcas(antes, dichas, ahora) {
  * @returns {{tope: 1|2|3|4, sugerida: number|null, motivo: string}}
  */
 export function medir({ total, dichas, respondio }) {
-  if (!respondio) return { tope: 1, sugerida: 1, motivo: 'Esta vez no la explicaste. Léela bien: mañana vuelve.' };
+  if (!respondio) return { tope: 1, sugerida: 1, motivo: 'No dejaste ninguna explicación. Si la sabías, vuelve a tu respuesta.' };
   if (!total) return { tope: 3, sugerida: null, motivo: 'Sin una respuesta correcta con qué comparar, lo más alto es «Bien». Pégala arriba para medirte.' };
   if (dichas === total) return { tope: 4, sugerida: 4, motivo: total === 1 ? 'Dijiste la idea completa.' : `Dijiste las ${total} ideas.` };
   if (!dichas) return { tope: 2, sugerida: null, motivo: 'Marca arriba lo que sí dijiste. Sin ninguna idea, lo más alto es «A medias».' };

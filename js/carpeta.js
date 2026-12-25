@@ -134,10 +134,12 @@ async function contarAjenos(carpeta, datos) {
     if (error.name === 'NotFoundError') return 0;
     throw error;
   }
-  if (!texto.trim()) return 0;
   try {
-    return soloEnLaCopia(leerRespaldo(texto).datos, datos);
+    JSON.parse(texto);
   } catch {
     return 0; // Una copia a medio escribir no se puede leer; se rehace completa.
   }
+  // Si se lee pero no se entiende (por ejemplo, la escribió una versión más nueva en otro
+  // aparato), el error detiene la copia: escribir encima perdería lo que trae.
+  return soloEnLaCopia(leerRespaldo(texto).datos, datos);
 }
