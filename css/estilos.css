@@ -252,7 +252,7 @@ html:has(.barra-inferior.corta) { scroll-padding-bottom: 6rem; }
 .idea { display: flex; gap: .8rem; align-items: flex-start; cursor: pointer; }
 .idea input { margin-top: .22rem; }
 .idea > span { min-width: 0; display: flex; flex-direction: column; gap: .2rem; }
-.idea:has(:checked) .nota { visibility: hidden; } /* ya decidiste; sin mover el resto */
+.idea:has(:checked) .nota { display: none; } /* ya decidiste: la pista sobra, y su espacio también */
 .calificar { display: grid; gap: .6rem; }
 .calificar .sugerida { border: 2px solid var(--acento); }
 .calificar button:disabled { border-color: var(--linea); color: var(--tenue); cursor: default; }
