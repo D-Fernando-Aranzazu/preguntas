@@ -104,7 +104,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 
 /* Lo que escribes tú */
 .tuya { font-family: var(--tuya); line-height: 1.55; white-space: pre-wrap; }
-h1.tuya { font-size: min(1.6rem, 9vw); line-height: 1.3; font-weight: 500; white-space: normal; text-wrap: pretty; hyphens: auto; }
+h1.tuya { font-size: min(1.6rem, 9vw); line-height: 1.3; font-weight: 500; white-space: normal; text-wrap: pretty; hyphens: auto; hyphenate-limit-chars: 15 6 6; }
 
 /* Botones */
 button, .boton {
@@ -200,7 +200,7 @@ nav a[aria-current] { color: var(--texto); font-weight: 600; box-shadow: inset 0
 .inicio svg { position: absolute; left: 0; top: 0; width: 2rem; height: 100%; overflow: visible; }
 .retomar { display: block; width: 100%; padding: 0; text-align: left; border-radius: .3rem; }
 .retomar .rotulo { display: block; color: var(--acento); font-weight: 600; margin-bottom: .3rem; }
-.retomar .tuya { display: block; hyphens: auto; font-size: min(1.75rem, 9.5vw); line-height: 1.28; font-weight: 500; text-wrap: pretty; }
+.retomar .tuya { display: block; hyphens: auto; hyphenate-limit-chars: 15 6 6; font-size: min(1.75rem, 9.5vw); line-height: 1.28; font-weight: 500; text-wrap: pretty; }
 .diez { width: 100%; min-height: 5.5rem; font-size: 1.35rem; border-radius: 1.1rem; }
 .diez span { display: block; font-size: .95rem; font-weight: 400; }
 

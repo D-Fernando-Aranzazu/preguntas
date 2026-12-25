@@ -102,11 +102,11 @@ Escalones: 1, 3, 7, 16 y 35 días. Además:
 **Retomar** abre siempre la pendiente. **Tengo 10 minutos** sirve un repaso vencido y, si no hay, la pendiente. Dos excepciones evitan que lo nuevo deje de salir:
 
 - Un repaso que no salió no se sirve dos veces seguidas si hay otra cosa.
-- Tras cinco repasos seguidos sirve la pendiente, si quedan tres o menos por repasar.
+- Tras cinco repasos seguidos sirve la pendiente; si hay más de seis esperando, tras diez.
 
-Si se juntaron varios, va primero el que lleva menos atraso en proporción a su intervalo: el que todavía es más fácil recordar. Lo más olvidado ya no va a olvidarse más por esperar.
+Entre varios repasos va primero el que más lleva esperando, para que ninguno se quede atrás. La excepción es el primero al volver tras tres días o más: ahí sale el menos atrasado para su intervalo, el que más probablemente todavía se recuerda, porque regresar ya cuesta.
 
-`pruebas/semanas.test.mjs` simula 60 días con una sesión diaria y distintas formas de calificar: los repasos no pasan de ocho en espera y nunca hay más de dos semanas sin una pregunta nueva. Si nada sale, deja de meter preguntas nuevas en vez de acumular. `VER=1 node --test pruebas/semanas.test.mjs` muestra las cifras. A más largo plazo, con 35 días como intervalo máximo, una sola sesión diaria alcanza para mantener unas 35 preguntas; de ahí en adelante lo nuevo entra sobre todo por **Retomar**.
+`pruebas/semanas.test.mjs` simula semanas de uso con distintas formas de calificar, de olvidar y de faltar. Comprueba que con una sesión diaria los repasos no pasen de doce en espera en 60 días, que nunca haya más de diez sesiones sin una pregunta nueva y que en medio año ninguna se quede olvidada (lo peor, faltando mucho, fueron 40 días de atraso). `VER=1 node --test pruebas/semanas.test.mjs` muestra las cifras.
 
 ## Por qué está hecha así
 

@@ -27,7 +27,8 @@
 | Caso | Decisión |
 |---|---|
 | Siempre hay una pendiente, así que los repasos nunca saldrían en «10 minutos» | «Retomar» es la pendiente y «10 minutos», el repaso. El botón dice cuál de los dos toca |
-| Una pregunta que no sale volvería todos los días y taparía el resto | No se sirve dos veces seguidas; tras cinco repasos entra la pendiente, si quedan tres o menos |
+| Una pregunta que no sale volvería todos los días y taparía el resto | No se sirve dos veces seguidas; tras cinco repasos entra la pendiente, o tras diez si hay muchos |
+| Varios repasos vencidos | La que más lleva esperando; al volver de una ausencia, primero una que todavía se recuerda |
 | Muchos vencidos tras una ausencia | Primero lo que todavía se puede recordar |
 | Una respuesta pegada de cuarenta frases | Siete casillas como máximo: por párrafos o por tramos |
 | Respondió sin escribir ni grabar | Solo cabe «No lo sabía»; puede volver a su respuesta |
