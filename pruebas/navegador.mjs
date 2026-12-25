@@ -52,17 +52,39 @@ async function abrir(p, ...titulos) {
 /** Repite una comprobación asíncrona hasta que se cumpla (waitForFunction no espera promesas). */
 async function hasta(p, comprobar) {
   for (let i = 0; i < 40; i++) {
-    if (await p.evaluate(comprobar) === true) return;
+    // Leer el archivo justo mientras se reescribe falla: se vuelve a intentar.
+    if (await p.evaluate(comprobar).catch(() => false) === true) return;
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(`no se cumplió: ${comprobar}`);
 }
 
+const nota = (p, n) => p.locator('.calificar button').nth(n - 1);
+
+/** Deja marcadas las primeras `cuantas` ideas; sin número, todas. */
+async function marcarIdeas(p, cuantas = Infinity) {
+  await boton(p, /No lo sabía/).waitFor();
+  const casillas = await p.locator('.idea input').all();
+  for (const [n, c] of casillas.entries()) await c.setChecked(n < cuantas);
+}
+
 async function cerrarSesion(p, quede, siguiente) {
   await p.getByLabel('Dónde quedé').fill(quede);
-  if (siguiente !== undefined) await p.getByLabel('Siguiente pregunta').fill(siguiente);
+  if (siguiente !== undefined) {
+    if (!await p.getByLabel('Siguiente pregunta').isVisible()) await boton(p, 'Poner otra pregunta').click();
+    await p.getByLabel('Siguiente pregunta').fill(siguiente);
+  }
   await boton(p, 'Cerrar sesión').click();
   await ve(p, 'Listo. Puedes cerrar la aplicación.');
+}
+
+/** Deja el aparato con esos datos, por el mismo camino que una copia importada. */
+async function sembrar(q, datos) {
+  await q.goto(`${BASE}#/ajustes`);
+  const archivo = JSON.stringify({ app: 'preguntas', version: 2, datos: { temas: [{ id: 'tema-0', nombre: 'Redes', orden: 0 }], ...datos } });
+  await q.locator('input[type=file]').setInputFiles({ name: 'c.json', mimeType: 'application/json', buffer: Buffer.from(archivo) });
+  await boton(q, 'Reemplazar todo').click();
+  await ve(q, 'Datos reemplazados');
 }
 
 const p = await abrirAparato({ ...devices['Pixel 7'], acceptDownloads: true, permissions: ['microphone'] }, '2026-03-02T19:00:00-05:00');
@@ -120,6 +142,12 @@ await paso('un autoguardado tardío no pisa la sesión nueva ni revive una cerra
     return [vieja, actual, (await leerAjustes(['sesionActiva'])).sesionActiva.texto === s.texto];
   });
   assert.deepEqual(r, [false, true, true]);
+  // Esa escritura vino de fuera de esta pantalla, como si fuera otra ventana: aquí se avisa
+  // en vez de pisarla, y al volver se ve lo último.
+  await boton(p, 'Revisar').click();
+  await ve(p, 'Esta sesión siguió en otra ventana');
+  await boton(p, 'Ver lo último').click();
+  await p.locator('.aviso').waitFor({ state: 'detached' });
 });
 
 await paso('revisar y calificar; cada botón dice cuándo vuelve', async () => {
@@ -127,8 +155,9 @@ await paso('revisar y calificar; cada botón dice cuándo vuelve', async () => {
   await ve(p, 'aquí me trabé: ¿Por qué no pide una prueba?');
   await p.getByLabel('Respuesta correcta').fill('ARP nació en 1982 (RFC 826) para redes de confianza: no autentica.');
   await ve(p, 'vuelve mañana');
-  await ve(p, /^No nombraste: .*autentica/);
+  await ve(p, /^En lo escrito no aparece: .*1982/);
   await boton(p, /^Escuchar/).waitFor();
+  await marcarIdeas(p);
   await foto(p, '03-revisar');
   await p.getByRole('button', { name: /3\s*Bien/ }).click();
   await ve(p, 'Dos líneas y cierras');
@@ -159,7 +188,7 @@ await paso('la siguiente pregunta queda primera al abrir', async () => {
   await ve(p, 'Sin repasos hoy');
 });
 
-await paso('a los 9 días: saludo sin culpa, y 10 minutos sirve primero la pendiente', async () => {
+await paso('a los 9 días: saludo sin culpa; 10 minutos trae el repaso y Retomar la pendiente', async () => {
   await p.clock.setSystemTime(new Date('2026-03-11T20:00:00-05:00'));
   await p.goto(BASE);
   await ve(p, 'Pasaron 9 días y no perdiste nada');
@@ -168,26 +197,42 @@ await paso('a los 9 días: saludo sin culpa, y 10 minutos sirve primero la pendi
   await ve(p, 'Llevas 9 días sin copia');
   await foto(p, '06-inicio');
   await sinDesborde(p);
-  await boton(p, 'Tengo 10 minutos').click();
-  await p.getByRole('heading', { name: '¿Por qué no pide una prueba?' }).waitFor();
+  await boton(p, /Tengo 10 minutos.*para repasar/).click();
+  await p.getByRole('heading', { name: '¿Por qué ARP le cree a cualquiera?' }).waitFor();
   assert.match(await p.getByRole('timer').innerText(), /^(10:00|9:5\d)/);
+  // Abrir y salir sin escribir no cambia lo que ofrece cada botón.
+  await p.goto(BASE);
+  await boton(p, /Tengo 10 minutos.*para repasar/).waitFor();
+  await boton(p, /^Retomar/).click();
+  await p.getByRole('heading', { name: '¿Por qué no pide una prueba?' }).waitFor();
 });
 
 await paso('parar a mitad guarda el borrador y pide cerrar', async () => {
   await p.getByLabel('Explícalo como si').fill('Porque en 1982 todos se conocían');
   await boton(p, 'Parar aquí').click();
-  assert.equal(await p.getByLabel('Siguiente pregunta').inputValue(), '¿Por qué no pide una prueba?');
+  await ve(p, 'Te espera');
+  await p.locator('p.tuya', { hasText: '¿Por qué no pide una prueba?' }).waitFor();
   await cerrarSesion(p, 'Iba por la confianza de los años 80.');
-  await p.goto(`${BASE}#/diez`);
+  await p.goto(`${BASE}#/retomar`);
   assert.equal(await p.getByLabel('Explícalo como si').inputValue(), 'Porque en 1982 todos se conocían');
 });
 
-await paso('el temporizador llega a cero sin interrumpir', async () => {
+await paso('10 minutos sigue lo que está a medias, y el temporizador llega a cero sin interrumpir', async () => {
+  await p.goto(BASE);
+  await boton(p, /Tengo 10 minutos.*para la de arriba/).click();
+  assert.equal(await p.getByLabel('Explícalo como si').inputValue(), 'Porque en 1982 todos se conocían');
   await p.clock.fastForward('10:01');
   await ve(p, 'Ya van 10 minutos');
   assert.match(await p.getByRole('timer').innerText(), /^0:00/);
   await boton(p, 'Revisar').click();
-  await p.getByRole('button', { name: /4\s*Lo expliqué perfecto/ }).click();
+});
+
+await paso('sin respuesta correcta con qué comparar, lo más alto es «Bien»', async () => {
+  await ve(p, 'Sin una respuesta correcta con qué comparar');
+  assert.ok(await nota(p, 4).isDisabled());
+  await p.getByRole('heading', { name: '¿Qué tal lo explicaste?' }).click();
+  await nota(p, 3).click();
+  await ve(p, 'Dos líneas y cierras');
 });
 
 await paso('repasar otra antes de cerrar: explica sin mirar y después compara', async () => {
@@ -199,19 +244,81 @@ await paso('repasar otra antes de cerrar: explica sin mirar y después compara',
   await boton(p, 'Revisar').click();
   await ve(p, 'gritan en el salón');
   await ve(p, 'Hace 9 días');
+  await ve(p, 'Bien, 1 de 1 idea');
+  assert.ok(!await p.getByLabel('Respuesta correcta').isVisible(), 'la respuesta ya escrita se lee como ideas');
+  assert.ok(await nota(p, 3).isDisabled(), 'sin marcar ninguna idea no hay «Bien»');
+  await marcarIdeas(p, 1);
   await foto(p, '07-comparar');
-  await p.getByRole('button', { name: /3\s*Bien/ }).click();
+  await nota(p, 3).click();
   await cerrarSesion(p, 'Ya puedo contar ARP.', '¿Cómo se descubre un ARP falso?');
   await ve(p, 'vuelve en 7 días');
 });
 
-await paso('si hoy ya estrenó una pregunta, 10 minutos sirve el repaso vencido', async () => {
+await paso('nota por ideas: se marcan, limitan la nota y se corrigen editando la respuesta', async () => {
   await p.clock.setSystemTime(new Date('2026-03-19T20:00:00-05:00'));
-  await p.goto(`${BASE}#/diez`);
+  await p.goto(`${BASE}#/retomar`);
   await p.getByRole('heading', { name: '¿Cómo se descubre un ARP falso?' }).waitFor();
-  await boton(p, 'Todavía no lo sé').click();
-  await p.getByRole('button', { name: /1\s*No lo sabía/ }).click();
-  await cerrarSesion(p, 'No sé nada de detección.', '¿De dónde viene la palabra protocolo?');
+  await p.getByLabel('Explícalo como si').fill('Mirando la tabla ARP a ver si algo cambia.');
+  await boton(p, 'Revisar').click();
+  const correcta = p.getByLabel('Respuesta correcta');
+  await correcta.fill('Se vigila la tabla ARP. Dos IP con la misma MAC son sospechosas. El switch puede inspeccionar cada respuesta (DAI). Arpwatch avisa de los cambios.');
+  assert.equal(await p.locator('.idea').count(), 4);
+  await ve(p, /^No nombraste: .*vigila/);
+  await marcarIdeas(p, 1);
+  await ve(p, 'Dijiste 1 de 4 ideas. «Bien» pide al menos 2.');
+  assert.ok(await nota(p, 3).isDisabled());
+  await marcarIdeas(p, 2);
+  await ve(p, 'Dijiste 2 de 4 ideas. «Perfecto» es con todas.');
+  assert.ok(await nota(p, 3).isEnabled() && await nota(p, 4).isDisabled());
+  // Corregir la redacción de una idea conserva su marca; quitar una la saca de la cuenta.
+  await correcta.fill('Se vigila la tabla ARP con calma. Dos IP con la misma MAC son sospechosas. El switch puede inspeccionar cada respuesta (DAI). Arpwatch avisa de los cambios.');
+  await ve(p, 'Dijiste 2 de 4 ideas');
+  await correcta.fill('Se vigila la tabla ARP con calma. Dos IP con la misma MAC son sospechosas. El switch puede inspeccionar cada respuesta (DAI).');
+  await ve(p, 'Dijiste 2 de 3 ideas');
+  await p.locator('.idea input').nth(1).uncheck();
+  await ve(p, 'Dijiste 1 de 3 ideas');
+  await foto(p, '03b-ideas');
+  await sinDesborde(p);
+  await p.waitForTimeout(500);
+  await p.reload();
+  await ve(p, 'Dijiste 1 de 3 ideas');
+  await nota(p, 2).click();
+});
+
+await paso('segundo intento: con la respuesta tapada; sobrevive a cerrar la app y no cambia la fecha', async () => {
+  await ve(p, 'La respuesta ya está tapada');
+  assert.equal(await p.getByText('Dos IP con la misma MAC').count(), 0);
+  assert.ok(await boton(p, 'Listo').isDisabled());
+  await p.getByLabel('Segundo intento').fill('Vigilo la tabla y desconfío si dos IP');
+  await boton(p, 'Ver la respuesta').click();
+  await ve(p, 'Dos IP con la misma MAC');
+  await boton(p, 'Taparla y seguir').click();
+  assert.equal(await p.getByLabel('Segundo intento').inputValue(), 'Vigilo la tabla y desconfío si dos IP');
+  await p.getByLabel('Segundo intento').fill('Vigilo la tabla y desconfío si dos IP tienen la misma MAC; el switch también puede inspeccionar.');
+  await p.waitForTimeout(500);
+  await p.goto(`${BASE}#/inicio`);
+  await p.reload();
+  await ve(p, 'La respuesta ya está tapada');
+  assert.match(await p.getByLabel('Segundo intento').inputValue(), /inspeccionar\.$/);
+  await foto(p, '03c-segundo');
+  await sinDesborde(p);
+  await p.getByRole('button', { name: 'Hablar', exact: true }).click();
+  await boton(p, /^Terminar 0:01/).click();
+  await boton(p, /^Escuchar/).waitFor();
+  await boton(p, 'Listo').click();
+  await ve(p, 'Dos líneas y cierras');
+  // Volver a corregir la nota no obliga a repetir otra vez.
+  await boton(p, 'Corregir la calificación').click();
+  await nota(p, 1).click();
+  await cerrarSesion(p, 'Me falta la inspección.', '¿De dónde viene la palabra protocolo?');
+  await ve(p, 'vuelve mañana');
+  const i = await p.evaluate(async () => (await (await import('./js/bd.js')).leerTodo()).intentos.find((x) => x.segundo));
+  assert.deepEqual([i.calificacion, i.segundo.audios.length, i.ideas.map((x) => x.dicha)], [1, 1, [true, false, false]]);
+  assert.match(i.texto, /^Mirando la tabla/);
+  await p.goto(`${BASE}#/pregunta/${i.preguntaId}`);
+  await ve(p, 'No lo sabía, 1 de 3 ideas');
+  await ve(p, 'Segundo intento, recién leída la respuesta:');
+  await foto(p, '03d-detalle');
   await p.goto(`${BASE}#/diez`);
   await ve(p, 'La explicaste hace 8 días');
   await boton(p, 'Parar aquí').click();
@@ -297,7 +404,7 @@ await paso('exportar la copia', async () => {
   copia = await descarga.path();
   const { datos } = JSON.parse(readFileSync(copia, 'utf8'));
   assert.equal(datos.preguntas.length, 5);
-  assert.equal(datos.audios.length, 1);
+  assert.equal(datos.audios.length, 2);
   assert.ok(datos.audios[0].datos.length > 1000);
   await foto(p, '10-ajustes');
   await sinDesborde(p);
@@ -397,7 +504,7 @@ await paso('copia en carpeta: se elige una vez y se pone al día sola', async ()
   const c = await pc.evaluate(() => leerCopia());
   assert.equal(c.app, 'preguntas');
   assert.equal(c.datos.preguntas.length, 7);
-  assert.equal(c.datos.audios.length, 1);
+  assert.equal(c.datos.audios.length, 2);
   assert.equal(c.resumen.preguntas.length, 7);
   assert.ok(!c.datos.ajustes.some((a) => /carpeta/i.test(a.clave)));
   // Guardar una pregunta basta: nadie toca «copiar».
@@ -412,7 +519,8 @@ await paso('copia en carpeta: al reabrir pide permiso solo con un toque, y negar
   await pc.goto(`${BASE}#/diez`);
   await pc.getByLabel('Explícalo como si').fill('Una respuesta');
   await boton(pc, 'Revisar').click();
-  await pc.getByRole('button', { name: /3\s*Bien/ }).click();
+  await marcarIdeas(pc);
+  await nota(pc, 3).click();
   await cerrarSesion(pc, 'Bien con esto.', '¿Y qué sigue?');
   assert.equal(await pc.evaluate(async () => (await leerCopia()).datos.preguntas.length), 8, 'sin permiso no se escribe');
   await pc.evaluate(() => { localStorage.setItem('permiso', 'prompt'); localStorage.setItem('respuesta', 'granted'); });
@@ -527,6 +635,79 @@ await paso('¿Y por qué?: el porqué sin respuesta se vuelve la siguiente pregu
   await ve(q, 'Llegaste a 1 porqué.');
   await foto(q, '21-raices');
   await q.context().close();
+});
+
+await paso('cerrar un repaso es un toque, y la pista de lo pendiente se conserva', async () => {
+  const q = await abrirAparato({ ...devices['Pixel 7'], permissions: ['microphone'] }, '2026-06-01T19:00:00-05:00');
+  const D = 86400000;
+  const hoy = new Date('2026-06-01T19:00:00-05:00').getTime();
+  const pregunta = (id, texto, mas) => ({ id, texto, temaId: 'tema-0', padreId: null, correcta: '', fuente: '', origen: '', creada: hoy - 30 * D, modificada: hoy - 30 * D, borrada: null, ...mas });
+  const intento = (id, preguntaId, dias, calificacion) => ({ id, preguntaId, sesionId: null, fecha: hoy - dias * D, texto: 'algo', trabas: [], calificacion });
+  await sembrar(q, {
+    preguntas: [pregunta('vieja', '¿Qué es un hash?', { correcta: 'Una huella de tamaño fijo. No se puede devolver.' }), pregunta('abierta', '¿Para qué sirve la sal?'), pregunta('dura', '¿Qué es Kerberos?', { correcta: 'Reparte boletos.' })],
+    intentos: [intento('i1', 'vieja', 10, 3), intento('i2', 'dura', 5, 1), intento('i3', 'dura', 4, 1)],
+    sesiones: [{ id: 's1', inicio: hoy - 4 * D - 1, fin: hoy - 4 * D, preguntaIds: ['dura'], dondeQuede: 'Entendí la huella; me falta la sal.', siguienteId: 'abierta' }],
+  });
+  await q.goto(`${BASE}#/diez`);
+  await q.getByRole('heading', { name: '¿Qué es un hash?' }).waitFor();
+  await q.getByLabel('Explícalo como si').fill('Una huella siempre del mismo tamaño, que no se puede devolver.');
+  // Quitar una grabación por accidente tiene vuelta.
+  await q.getByRole('button', { name: 'Hablar', exact: true }).click();
+  await boton(q, /^Terminar 0:01/).click();
+  await boton(q, /^Quitar la grabación/).click();
+  await ve(q, 'Grabación quitada.');
+  await boton(q, 'Recuperarla').click();
+  await boton(q, /^Escuchar/).waitFor();
+  await boton(q, 'Revisar').click();
+  await marcarIdeas(q);
+  await ve(q, 'Dijiste las 2 ideas.');
+  await nota(q, 4).click();
+  await ve(q, 'Ya puedes cerrar');
+  await foto(q, '22-cierre-repaso');
+  await boton(q, 'Cerrar sesión').click();
+  await ve(q, 'Listo. Puedes cerrar la aplicación.');
+  await q.goto(BASE);
+  await boton(q, /Retomar.*¿Para qué sirve la sal\?/s).waitFor();
+  await ve(q, 'Entendí la huella; me falta la sal.');
+  // La que no sale por tercera vez se dice, sin regañar, y se puede saltar el segundo intento.
+  await q.goto(`${BASE}#/diez`);
+  await q.getByRole('heading', { name: '¿Qué es Kerberos?' }).waitFor();
+  await ve(q, 'La explicaste hace 4 días');
+  await boton(q, 'Todavía no lo sé').click();
+  assert.ok(await nota(q, 2).isDisabled());
+  await nota(q, 1).click();
+  await foto(q, '23-segundo-vacio');
+  await boton(q, 'Saltar esta vez').click();
+  await ve(q, 'no salió tres veces seguidas');
+  await foto(q, '24-resiste');
+  await q.context().close();
+});
+
+await paso('si no se puede guardar, el texto no se pierde de vista y una grabación fallida no bloquea', async () => {
+  const q = await abrirAparato({ ...devices['Pixel 7'], permissions: ['microphone'] });
+  await q.getByLabel('Tu primera pregunta').fill('¿Qué pasa sin espacio?');
+  await boton(q, 'Guardar y responder').click();
+  const area = q.getByLabel('Explícalo como si');
+  await area.fill('primero');
+  await q.waitForTimeout(500);
+  await q.evaluate(() => {
+    window.put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function poner(v) { if (this.name === 'audios') throw new DOMException('lleno', 'QuotaExceededError'); return window.put.call(this, v); };
+  });
+  await q.getByRole('button', { name: 'Hablar', exact: true }).click();
+  await boton(q, /^Terminar 0:01/).click();
+  await ve(q, 'No se pudo guardar la grabación');
+  await q.evaluate(() => { IDBObjectStore.prototype.put = () => { throw new DOMException('lleno', 'QuotaExceededError'); }; });
+  await area.fill('primero y segundo');
+  await q.evaluate(() => { location.hash = '#/inicio'; });
+  await ve(q, 'No se pudo guardar: lleno');
+  assert.equal(await area.inputValue(), 'primero y segundo');
+  assert.equal(await q.evaluate(() => location.hash), '#/sesion');
+  await q.evaluate(() => { IDBObjectStore.prototype.put = window.put; });
+  await boton(q, 'Revisar').click();
+  await ve(q, 'primero y segundo');
+  await q.context().close();
+  errores.splice(0, errores.length, ...errores.filter((e) => !/QuotaExceeded|lleno/.test(e)));
 });
 
 await paso('temas editables y modo claro', async () => {
