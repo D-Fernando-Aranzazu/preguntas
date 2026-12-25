@@ -5,16 +5,16 @@ import { vencidas, abiertas, buscarIgual, pistaDe } from '../cola.js';
 import { DOMINIOS, estadoDeRepaso, previsiones, dominio, estaVencida, seResiste } from '../repaso.js';
 import { faltantes } from '../comparar.js';
 import { conservarMarcas, medir, partirEnIdeas } from '../ideas.js';
-import { mejorExplicacion, sinMarcas } from '../libro.js';
+import { mejorExplicacion } from '../libro.js';
 import { retoPara } from '../retos.js';
 import { paisaje } from '../paisaje.js';
 import { pedirPermiso } from '../carpeta.js';
 import { MAX_MENSAJE, MAX_SEGUNDOS, reproductor } from '../voz.js';
-import { cavar, porqueAbierto, profundidad } from '../porques.js';
+import { cavar, diceAlgo, porqueAbierto, profundidad, seExplico } from '../porques.js';
 import { panelDeVoz } from './voz.js';
 import { relativo } from '../fechas.js';
 import {
-  SiguioEnOtraVentana, persistir, pasarARevisar, cambiarPaso, calificar, terminarSegundo, parar, seguirCon, siguientePropuesta, cerrar, hayRespuesta,
+  SiguioEnOtraVentana, persistir, pasarARevisar, cambiarPaso, calificar, terminarSegundo, parar, seguirCon, siguientePropuesta, cerrar,
 } from '../sesion.js';
 import { temporizador } from '../temporizador.js';
 import { PALABRAS } from '../palabras.js';
@@ -65,9 +65,9 @@ function responder(ctx, s) {
   const porque = h('button.ficha', { type: 'button' }, '¿Y por qué?');
   const hondura = h('span.nota');
   const rotular = () => {
-    avanzar.textContent = hayRespuesta(s) ? 'Revisar' : 'Todavía no lo sé';
+    avanzar.textContent = seExplico(s) ? 'Revisar' : 'Todavía no lo sé';
     // Sin una primera respuesta no hay de qué preguntar por qué.
-    porque.disabled = !s.texto.trim();
+    porque.disabled = !diceAlgo(s.texto);
     const n = profundidad(s.texto);
     hondura.textContent = n ? plural(n, 'porqué', 'porqués') : '';
   };
@@ -132,7 +132,7 @@ function responder(ctx, s) {
       temporizador(s.finTemporizador)),
     h('h1.tuya', p.texto),
     previos.length
-      ? h('div.pila.junta', h('p.nota', hayRespuesta(previos.at(-1))
+      ? h('div.pila.junta', h('p.nota', seExplico(previos.at(-1))
         ? `La explicaste ${diaDe(previos.at(-1).fecha)}. Hazlo sin mirar; al terminar verás las dos.`
         : `${diaDe(previos.at(-1).fecha).replace(/^./, (c) => c.toUpperCase())} todavía no la sabías. Prueba sin mirar.`), reto && h('p.reto', reto))
       : pista && dondeQuedaste(pista),
@@ -170,7 +170,7 @@ function revisar(ctx, s) {
   const actual = ctx.ix.intentos(p.id).find((i) => i.id === s.intentoId);
   const anterior = previos.at(-1);
   const estado = estadoDeRepaso(previos);
-  const respondio = Boolean(sinMarcas(s.texto) || s.audios?.length);
+  const respondio = seExplico(s);
   s.dichas ??= [];
 
   const campo = (clave, rotulo, ayuda) => {
@@ -197,7 +197,7 @@ function revisar(ctx, s) {
         pintarNotas();
       };
       // Los términos de esa idea que no están en lo escrito: una pista, no un veredicto.
-      const faltan = s.texto.trim() ? faltantes(idea, `${p.texto} ${s.texto}`).slice(0, 5) : [];
+      const faltan = diceAlgo(s.texto) ? faltantes(idea, `${p.texto} ${s.texto}`).slice(0, 5) : [];
       return h('li', h('label.idea', casilla, h('span', h('span.tuya', idea),
         faltan.length > 0 && h('span.nota', `${s.audios?.length ? 'En lo escrito no aparece' : 'No nombraste'}: ${faltan.join(', ')}`))));
     }));

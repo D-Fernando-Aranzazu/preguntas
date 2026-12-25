@@ -2,7 +2,7 @@
 // es un capítulo y las preguntas que salieron de ella van detrás.
 
 import { fechaLarga, dia } from './fechas.js';
-import { PORQUE, niveles } from './porques.js';
+import { PORQUE, niveles, seExplico } from './porques.js';
 
 export function armarLibro(ix) {
   const raices = [...ix.vivas.values()].filter((p) => !ix.padreDe.get(p.id)).sort((a, b) => a.creada - b.creada);
@@ -26,12 +26,11 @@ export function armarLibro(ix) {
  * @returns {{intento: object, recienLeida: boolean}|null}
  */
 export function mejorExplicacion(intentos) {
-  const conAlgo = (x) => Boolean(x?.texto.trim() || x?.audios?.length);
   for (const i of [...intentos].reverse()) {
-    if (i.calificacion >= 3 && conAlgo(i)) return { intento: i, recienLeida: false };
-    if (conAlgo(i.segundo)) return { intento: { fecha: i.fecha, trabas: [], ...i.segundo }, recienLeida: true };
+    if (i.calificacion >= 3 && seExplico(i)) return { intento: i, recienLeida: false };
+    if (seExplico(i.segundo)) return { intento: { fecha: i.fecha, trabas: [], ...i.segundo }, recienLeida: true };
   }
-  const ultima = intentos.filter(conAlgo).at(-1);
+  const ultima = intentos.filter(seExplico).at(-1);
   return ultima ? { intento: ultima, recienLeida: false } : null;
 }
 

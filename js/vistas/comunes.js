@@ -2,7 +2,7 @@
 
 import { h, svg, dialogo } from '../dom.js';
 import { reproductor } from '../voz.js';
-import { PORQUE, niveles } from '../porques.js';
+import { PORQUE, niveles, respondido } from '../porques.js';
 import { CALIFICACIONES, DOMINIOS, dominio } from '../repaso.js';
 import { relativo, dia } from '../fechas.js';
 import { cuentaDeIdeas } from '../ideas.js';
@@ -57,7 +57,7 @@ export function conTrabas(texto, trabas = []) {
   const [respuesta, ...porques] = niveles(texto);
   const cuerpo = porques.length
     ? [respuesta && h('div', marcar(respuesta)), porques.map((q) => h('div.porque', h('span.rotulo', PORQUE),
-      q ? h('div', marcar(q)) : h('span.tenue', 'Hasta aquí llegué.')))]
+      q && h('div', marcar(q)), !respondido(q) && h('span.tenue', 'Hasta aquí llegué.')))]
     : marcar(texto);
   const sueltas = trabas.filter((t) => !usadas.has(t.n) && t.nota);
   return h('div.tuya', cuerpo, sueltas.map((t) => h('div', h('mark.traba', `me trabé: ${t.nota}`))));

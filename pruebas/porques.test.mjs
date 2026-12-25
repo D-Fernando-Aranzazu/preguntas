@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cavar, formular, niveles, porqueAbierto, profundidad } from '../js/porques.js';
+import { cavar, diceAlgo, formular, niveles, porqueAbierto, profundidad, seExplico } from '../js/porques.js';
+import { mejorExplicacion } from '../js/libro.js';
 
 test('cavar agrega un nivel y no apila porqués vacíos', () => {
   const uno = cavar('Nadie pide la cédula.');
@@ -35,4 +36,31 @@ test('porqueAbierto solo existe si el último porqué quedó sin responder', () 
   assert.equal(porqueAbierto('Nadie verifica.\n\n¿Y por qué?\nPorque sí.'), null);
   assert.equal(porqueAbierto('Nadie verifica.'), null);
   assert.equal(porqueAbierto(''), null);
+});
+
+test('un nivel donde solo se marcó «Me trabé aquí» sigue sin responder', () => {
+  const soloMarca = 'Empieza de cero.\n\n¿Y por qué?\nPorque borra lo guardado.\n\n¿Y por qué?\n[¿1?] ';
+  assert.equal(profundidad(soloMarca), 1);
+  assert.equal(profundidad('Empieza de cero.\n\n¿Y por qué?\n[¿1?]'), 0);
+  assert.equal(profundidad('a\n\n¿Y por qué?\n[¿1?] [¿2?] …'), 0, 'dos marcas y puntos tampoco explican');
+  assert.equal(porqueAbierto(soloMarca), '¿Por qué borra lo guardado?');
+  // Tocar otra vez «¿Y por qué?» no apila un hueco, y la marca sigue ahí para seguir después de ella.
+  assert.equal(cavar(soloMarca), soloMarca);
+  assert.equal(cavar(soloMarca.trimEnd()), soloMarca);
+  // En cuanto se escribe algo junto a la marca, ya es una respuesta.
+  assert.equal(profundidad(`${soloMarca}porque es memoria`), 2);
+  assert.equal(porqueAbierto(`${soloMarca}porque es memoria`), null);
+  assert.equal(profundidad('a\n\n¿Y por qué?\nPorque sí [¿1?]'), 1);
+});
+
+test('una marca suelta tampoco es una respuesta: ni para preguntar por qué, ni para el libro', () => {
+  assert.equal(diceAlgo('[¿1?] '), false);
+  assert.equal(diceAlgo('\n\n¿Y por qué?\n[¿1?]'), false);
+  assert.equal(diceAlgo('IP [¿1?]'), true);
+  assert.equal(cavar('[¿1?]'), '[¿1?] ');
+  assert.equal(seExplico({ texto: '[¿1?]', audios: [] }), false);
+  assert.equal(seExplico({ texto: '[¿1?]', audios: [{ id: 'v' }] }), true, 'lo hablado sí cuenta');
+  const de = (fecha, texto) => ({ fecha, texto, calificacion: 2, trabas: [], audios: [] });
+  assert.equal(mejorExplicacion([de(1, 'La buena.'), de(2, '[¿1?]')]).intento.texto, 'La buena.');
+  assert.equal(mejorExplicacion([de(2, '[¿1?]')]), null);
 });
