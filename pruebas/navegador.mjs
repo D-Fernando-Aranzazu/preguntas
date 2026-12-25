@@ -692,6 +692,12 @@ await paso('cerrar un repaso es un toque, y la pista de lo pendiente se conserva
   await boton(q, 'Saltar esta vez').click();
   await ve(q, 'no salió tres veces seguidas');
   await foto(q, '24-resiste');
+  await ve(q, 'Ya puedes cerrar');
+  await boton(q, 'Poner otra pregunta').click();
+  await ve(q, 'Dos líneas y cierras');
+  await q.getByLabel('Siguiente pregunta').fill('¿Qué es un boleto en Kerberos?');
+  await boton(q, 'Cerrar sesión').click();
+  await ve(q, 'Falta «Dónde quedé»');
   await q.context().close();
 });
 

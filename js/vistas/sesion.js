@@ -407,7 +407,13 @@ function cierre(ctx, s) {
   const espera = heredada && h('div.pila.junta', h('h2', 'Te espera'), h('p.tuya', s.siguiente),
     pista && dondeQuedaste(pista),
     h('button.texto', { type: 'button', onclick: () => usar('') }, 'Poner otra pregunta'));
+  const encabezado = h('div.pila.junta');
+  const encabezar = (listo) => encabezado.replaceChildren(
+    h('h1', listo ? 'Ya puedes cerrar' : 'Dos líneas y cierras'),
+    h('p.tenue', listo ? 'Lo que dejaste abierto sigue esperándote.' : 'Se las dejas a quien va a volver: tú.'));
+  encabezar(Boolean(pista));
   function mostrarCampo() {
+    encabezar(false); // con otra pregunta, la pista de antes ya no sirve
     campoSiguiente.hidden = false;
     if (espera) espera.hidden = true;
   }
@@ -418,9 +424,7 @@ function cierre(ctx, s) {
         ? h('button.texto', { type: 'button', onclick: unaVez(async () => { await mensaje.terminar(); await cambiarPaso(s, 'revisar'); await mostrar(); }) }, 'Corregir la calificación')
         : h('button.texto', { type: 'button', onclick: unaVez(async () => { await mensaje.terminar(); await cambiarPaso(s, 'responder'); await mostrar(); }) }, 'Seguir respondiendo'),
       temporizador(s.finTemporizador)),
-    pista
-      ? h('div.pila.junta', h('h1', 'Ya puedes cerrar'), h('p.tenue', 'Lo que dejaste abierto sigue esperándote.'))
-      : h('div.pila.junta', h('h1', 'Dos líneas y cierras'), h('p.tenue', 'Se las dejas a quien va a volver: tú.')),
+    encabezado,
     s.intentoId && seResiste(ctx.ix.intentos(p.id)) && h('p.reto', 'Esta ya no salió tres veces seguidas. Suele servir preguntar algo más pequeño: ¿qué parte falta?'),
     pista ? [espera, campoSiguiente, otraPista] : [campoQuede, espera, campoSiguiente],
     abiertos.length > 0 && h('div.pila.junta', h('p.nota', 'Hasta aquí llegaron tus porqués. Puede ser la siguiente:'), fichas(abiertos, usar)),
