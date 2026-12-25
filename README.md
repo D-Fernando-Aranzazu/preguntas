@@ -50,6 +50,7 @@ Luego abre <http://localhost:8080>.
 - Los datos viven en IndexedDB, **en cada aparato por separado**. Borrar los datos del navegador o desinstalar puede eliminarlos.
 - **Ajustes → Guardar copia** descarga un JSON con todo. A los 7 días sin copia, el inicio lo recuerda en una línea.
 - Celular y computador no se sincronizan solos. Para juntarlos, guarda copia en uno, pásala al otro y elige **Combinar**: no duplica, y si editaste lo mismo en ambos gana lo más reciente.
+- Actualiza la aplicación en ambos aparatos antes de pasar copias: una versión vieja no abre las de una más nueva.
 - Toda importación se puede deshacer desde Ajustes. Eso también revierte lo que hayas escrito después de importar.
 
 ## Copia en una carpeta sincronizada
@@ -72,13 +73,16 @@ Qué esperar:
 
 ## Qué hay en cada pantalla
 
+- **Inicio.** **Retomar** abre la pregunta que dejaste pendiente. **Tengo 10 minutos** trae un repaso; el propio botón dice qué va a servir.
 - **Responder.** Escribe o toca **Hablar**. La grabación se queda en el aparato (unos 180 KB por minuto, máximo 5 minutos), no se transcribe y va incluida en la copia de seguridad.
 - **¿Y por qué?** Baja un nivel más en tu explicación. Donde no sepas seguir, deja el hueco: al cerrar se convierte en tu siguiente pregunta.
-- **Cerrar.** «Dónde quedé» se puede escribir o decir en voz alta (hasta un minuto). Al volver, el inicio te deja oírlo.
-- **Repasar.** Cada vez que una pregunta vuelve, pide explicarla de otra forma: con un ejemplo, una comparación, sin palabras técnicas.
-- **Revisar.** Al pegar la respuesta correcta, muestra qué términos suyos no nombraste. Compara palabras, no significados: la calificación la pones tú.
-- **Árbol.** Cada pregunta es un nudo. Una yema cerrada está sin responder; cada nivel ganado le saca otro par de hojas, y dominada da fruto. Las raíces crecen con cada porqué respondido. Toca una rama para explicarla o preguntar desde ahí, acércate con dos dedos (en el computador, los botones o doble clic), y usa los filtros o la búsqueda para iluminar solo lo que te interesa. **Ver crecer** muestra la historia.
-- **Libro** (dentro de Árbol). Tus últimas explicaciones ordenadas por capítulos. Lo que toca repasar hoy solo se asoma. Se imprime o se descarga en Markdown, que abre Obsidian.
+- **Revisar.** Pega la respuesta correcta y la aplicación la parte en ideas (por viñetas, líneas u oraciones; si es muy larga, en siete tramos como máximo). Marca las que sí dijiste, con esas palabras u otras. Debajo de cada una aparece qué términos suyos no escribiste: es una pista, compara palabras y no significados. Para corregir una idea, corrige la respuesta.
+- **Calificar.** La nota la pones tú, hasta donde lo que marcaste la sostiene: «Lo expliqué perfecto» pide todas las ideas y «Bien», al menos la mitad. Sin una respuesta con qué comparar, lo más alto es «Bien».
+- **Segundo intento.** Si no salió (1 o 2) y hay respuesta correcta, se tapa y la explicas otra vez. No cambia la nota ni la fecha, y se puede saltar. Queda guardado junto al primero.
+- **Cerrar.** «Dónde quedé» se puede escribir o decir en voz alta (hasta un minuto). Al volver, el inicio te deja oírlo. Después de un repaso basta un toque: la pregunta pendiente y su pista siguen ahí.
+- **Repasar.** Cada vez que una pregunta vuelve, pide explicarla de otra forma: con un ejemplo, una comparación, sin palabras técnicas. Si la última vez no salió, solo pide explicarla.
+- **Árbol.** Cada pregunta es un nudo. Una yema cerrada está sin responder; cada nivel ganado le saca otro par de hojas, y dominada da fruto. Lo explicado un solo día no pasa de «Tomando forma»: «Firme» es lo que recordaste otro día. Las raíces crecen con cada porqué respondido. Toca una rama para explicarla o preguntar desde ahí, acércate con dos dedos (en el computador, los botones o doble clic), y usa los filtros o la búsqueda para iluminar solo lo que te interesa. **Ver crecer** muestra la historia.
+- **Libro** (dentro de Árbol). Tu mejor explicación de cada pregunta (la última que salió bien o el último segundo intento), por capítulos. Lo que toca repasar hoy solo se asoma. Se imprime o se descarga en Markdown, que abre Obsidian.
 
 ## Cómo decide qué toca
 
@@ -95,7 +99,14 @@ Escalones: 1, 3, 7, 16 y 35 días. Además:
 - **Repasar antes de tiempo no sube el nivel**, porque recordar algo reciente demuestra poco.
 - El nivel no se guarda: se calcula del historial. Por eso combinar copias no lo daña.
 
-**Tengo 10 minutos** sirve primero la pregunta pendiente. Como cada cierre deja una nueva, los repasos nunca saldrían; por eso, si hoy ya respondiste una pregunta por primera vez, sirve el repaso más atrasado.
+**Retomar** abre siempre la pendiente. **Tengo 10 minutos** sirve un repaso vencido y, si no hay, la pendiente. Dos excepciones evitan que lo nuevo deje de salir:
+
+- Un repaso que no salió no se sirve dos veces seguidas si hay otra cosa.
+- Tras cinco repasos seguidos sirve la pendiente, si quedan tres o menos por repasar.
+
+Si se juntaron varios, va primero el que lleva menos atraso en proporción a su intervalo: el que todavía es más fácil recordar. Lo más olvidado ya no va a olvidarse más por esperar.
+
+`pruebas/semanas.test.mjs` simula 60 días con una sesión diaria y distintas formas de calificar: los repasos no pasan de ocho en espera y nunca hay más de dos semanas sin una pregunta nueva. Si nada sale, deja de meter preguntas nuevas en vez de acumular. `VER=1 node --test pruebas/semanas.test.mjs` muestra las cifras. A más largo plazo, con 35 días como intervalo máximo, una sola sesión diaria alcanza para mantener unas 35 preguntas; de ahí en adelante lo nuevo entra sobre todo por **Retomar**.
 
 ## Por qué está hecha así
 
@@ -105,6 +116,7 @@ Escalones: 1, 3, 7, 16 y 35 días. Además:
 | «¿Y por qué?» | Dunlosky et al. (2013): preguntarse el porqué (interrogación elaborativa) tiene utilidad moderada. Rozenblit y Keil (2002), *The misunderstood limits of folk science*: creemos entender las cosas mejor de lo que las entendemos, y se nota al explicarlas paso a paso. |
 | Cerrar siempre con una pregunta abierta | [Ghibellini y Meier (2025)](https://doi.org/10.1057/s41599-025-05000-w): hay una tendencia general a **retomar** lo interrumpido. El mismo metaanálisis no encontró que lo inconcluso se **recuerde** mejor; por eso existe «Dónde quedé». |
 | «Mi momento»: cuando pase X, abro la aplicación | [Gollwitzer y Sheeran (2006)](https://doi.org/10.1016/S0065-2601(06)38002-1): los planes de ese tipo ayudan a cumplir metas (d = 0,65 en 94 estudios). |
+| Explicarla otra vez después de leer la respuesta | Es práctica de recuperación con la respuesta reciente. Por eso no sube la nota: lo que cuenta es recordarla otro día. |
 | Sin rachas, puntos ni avisos | Decisión de diseño: una racha rota castiga justo el momento en que más importa volver. |
 
 ## Código
@@ -120,6 +132,7 @@ js/
   cola.js         qué pregunta sigue (puro)
   ramas.js        forma del árbol (puro)
   comparar.js     términos que faltaron (puro)
+  ideas.js        partir la respuesta en ideas y medir lo dicho (puro)
   porques.js      niveles de «¿Y por qué?» (puro)
   libro.js        capítulos y Markdown (puro)
   retos.js        una forma distinta de explicar en cada repaso
@@ -130,11 +143,11 @@ js/
   resumen.js      vista legible dentro de la copia (puro)
   respaldo.js     exportar, validar y combinar (puro)
   calendario.js   recordatorio .ics (puro)
-  sesion.js       responder → revisar → cerrar
+  sesion.js       responder → revisar → (repetir) → cerrar
   bd.js           IndexedDB
   dom.js, fechas.js, temporizador.js, palabras.js, tema.js
   vistas/         una por pantalla
-pruebas/          algoritmo, cola, árbol, respaldo y recorrido en navegador
+pruebas/          algoritmo, cola, ideas, semanas simuladas, respaldo y recorrido en navegador
 herramientas/     servidor local y sellado de versión
 ```
 
