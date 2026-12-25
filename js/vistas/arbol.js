@@ -24,10 +24,16 @@ export function arbol(ctx) {
   const todo = h('button.lupa', { type: 'button', hidden: true, onclick: () => dibujo.verTodo() }, 'Ver todo');
   const dibujo = paisaje(ix, {
     siguiente,
-    alElegir: (id) => { ficha.replaceChildren(...detalle(ctx, id, siguiente, dibujo)); },
+    alElegir: (id) => { tocada = id; ponerTarjeta(id); },
     alMover: (cerca) => { todo.hidden = !cerca; },
   });
-  ficha.replaceChildren(...detalle(ctx, null, siguiente, dibujo));
+  let tocada = null; // la última que se escogió a mano
+  let enTarjeta = null;
+  const ponerTarjeta = (id) => {
+    enTarjeta = id ?? siguiente;
+    ficha.replaceChildren(...detalle(ctx, id, siguiente, dibujo));
+  };
+  ponerTarjeta(null);
   const marco = h('div.marco', dibujo.el, h('div.lupas', todo,
     h('button.lupa', { type: 'button', 'aria-label': 'Alejar', onclick: () => dibujo.acercar(0.6) }, '−'),
     h('button.lupa', { type: 'button', 'aria-label': 'Acercar', onclick: () => dibujo.acercar(1.7) }, '+')));
@@ -59,6 +65,27 @@ export function arbol(ctx) {
   const cuenta = h('summary');
   const plegable = h('details', cuenta, lista);
 
+  /** La tarjeta muestra siempre algo de lo iluminado; al quitar el filtro vuelve la que se tocó. */
+  const seguirFiltro = (activo, halladas) => {
+    const buscado = campo.value.trim();
+    if (!activo) {
+      dibujo.marcar(tocada);
+      ponerTarjeta(tocada);
+    } else if (!halladas.length) {
+      enTarjeta = null;
+      dibujo.marcar(null);
+      ficha.replaceChildren(h('p.nota', buscado ? `Nada coincide con «${buscado}».` : 'Nada coincide.'));
+    } else if (!halladas.some((p) => p.id === enTarjeta)) {
+      // Pesa más que la pregunta misma lo diga que haberlo escrito en una explicación.
+      const porTitulo = new Set(buscar(ix, buscado).map((p) => p.id));
+      const ids = halladas.map((p) => p.id);
+      const mejores = ids.some((id) => porTitulo.has(id)) ? ids.filter((id) => porTitulo.has(id)) : ids;
+      const id = [siguiente, ...deHoy].find((x) => mejores.includes(x)) ?? mejores[0];
+      dibujo.marcar(id);
+      ponerTarjeta(id);
+    }
+  };
+
   const aplicar = () => {
     const activo = Boolean(filtro || campo.value.trim());
     const halladas = buscar(ix, campo.value, { incluirExplicaciones: true }).filter((p) => !filtro || filtro(p));
@@ -69,6 +96,7 @@ export function arbol(ctx) {
       : 'Leer como lista';
     if (activo && campo.value.trim() && halladas.length) plegable.open = true;
     pendienteDeLista = halladas;
+    seguirFiltro(activo, halladas);
     if (plegable.open) llenar(MAX_LISTA);
   };
   let pendienteDeLista = [];

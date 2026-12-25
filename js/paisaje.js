@@ -622,5 +622,7 @@ export function paisaje(ix, { siguiente = null, alElegir = null, alMover = null,
     acercar: (f) => m && volar((m.W / 2 - camara.x) / camara.k, (m.H / 2 - camara.y) / camara.k, camara.k * f),
     verTodo: () => m && volar(m.W / 2, m.H / 2, 1),
     resaltar: (ids) => { resaltadas = ids; repintar(); },
+    /** Señala una pregunta sin mover la cámara ni avisar. */
+    marcar: (id) => { elegida = id; repintar(); },
   };
 }
