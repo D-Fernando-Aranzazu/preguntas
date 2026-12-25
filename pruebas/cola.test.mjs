@@ -54,13 +54,22 @@ test('10 minutos: un repaso que no salió no se repite enseguida si hay otra cos
   assert.equal(elegirParaDiez(indexar({ preguntas: [p('a')], intentos: fallada }), HOY), 'a', 'si es la única, se sirve');
 });
 
-test('10 minutos: tras cinco repasos seguidos toca la pendiente, salvo que haya muchos esperando', () => {
-  const ids = ['q', 'r', 't', 'u', 'v'];
-  const intentos = ids.flatMap((id, n) => [i(id, hace(40 - n)), i(id, hace(1, 9 + n), 1)]);
-  const preguntas = [...ids.map((id) => p(id)), p('nueva')];
-  assert.notEqual(elegirParaDiez(indexar({ preguntas, intentos }), HOY), 'nueva', 'quedan cinco: primero esos');
-  const tres = intentos.map((x) => (['q', 'r'].includes(x.preguntaId) ? { ...x, calificacion: 4 } : x));
-  assert.equal(elegirParaDiez(indexar({ preguntas, intentos: tres }), HOY), 'nueva');
+test('10 minutos: tras cinco repasos seguidos toca la pendiente; con muchos esperando, tras diez', () => {
+  // `vencidas` preguntas esperan hace tiempo y las últimas `seguidos` sesiones fueron repasos.
+  const datos = (esperan, seguidos) => {
+    const viejas = Array.from({ length: esperan }, (_, n) => `v${n}`);
+    const hechas = Array.from({ length: seguidos }, (_, n) => `h${n}`);
+    return {
+      preguntas: [...viejas, ...hechas, 'nueva'].map((id) => p(id)),
+      intentos: [...viejas.map((id, n) => i(id, hace(60 - n))), ...hechas.map((id, n) => i(id, hace(45 - n))),
+        ...hechas.map((id, n) => i(id, hace(1, 1 + n), 4))],
+    };
+  };
+  const sirve = (esperan, seguidos) => elegirParaDiez(indexar(datos(esperan, seguidos)), HOY);
+  assert.equal(sirve(3, 4), 'v0');
+  assert.equal(sirve(3, 5), 'nueva');
+  assert.equal(sirve(8, 5), 'v0', 'hay ocho esperando: todavía no');
+  assert.equal(sirve(8, 10), 'nueva', 'ni con muchos pasan más de diez sin algo nuevo');
 });
 
 test('la pista se conserva cuando un repaso cierra sin escribir otra', () => {
@@ -76,13 +85,21 @@ test('10 minutos: sin pendiente sirve repaso; sin repaso sirve pendiente; sin na
   assert.equal(elegirParaDiez(indexar({ preguntas: [], intentos: [] }), HOY), null);
 });
 
-test('vencidas: primero la que aún se puede recordar, sin borradas ni futuras', () => {
+test('vencidas: la que más lleva esperando primero, sin borradas ni futuras', () => {
   const ix = indexar({
     preguntas: [p('a'), p('b'), p('c'), p('d', null, 1, { borrada: 1 })],
     intentos: [i('a', hace(5)), i('b', hace(20)), i('c', hace(1)), i('d', hace(40))],
   });
-  assert.deepEqual(vencidas(ix, HOY), ['a', 'b']);
+  assert.deepEqual(vencidas(ix, HOY), ['b', 'a']);
   assert.deepEqual(abiertas(ix), []);
+});
+
+test('al volver de una ausencia sale primero una que todavía se recuerda; en días seguidos, la más vieja', () => {
+  const datos = { preguntas: [p('a'), p('b')], sesiones: [], intentos: [i('b', hace(20)), i('a', hace(5))] };
+  assert.equal(elegirParaDiez(indexar(datos), HOY), 'a');
+  // Ayer hubo una sesión: ya no está volviendo.
+  const seguido = { ...datos, preguntas: [...datos.preguntas, p('c')], intentos: [...datos.intentos, i('c', hace(1))] };
+  assert.equal(elegirParaDiez(indexar(seguido), HOY), 'b');
 });
 
 test('si se borra un padre, las hijas cuelgan del abuelo', () => {

@@ -1,7 +1,7 @@
 // Pantalla de inicio: retomar, diez minutos y cuántos repasos hay. Nada más.
 
 import { avisar, h, svg } from '../dom.js';
-import { pendiente, elegirParaDiez, vencidas, camino, indexar, pistaDe } from '../cola.js';
+import { DIAS_DE_AUSENCIA, pendiente, elegirParaDiez, vencidas, camino, indexar, pistaDe } from '../cola.js';
 import { diasEntre, dia } from '../fechas.js';
 import { dominio } from '../repaso.js';
 import { DIAS_ENTRE_RESPALDOS } from '../respaldo.js';
@@ -15,7 +15,6 @@ import { copiar, estadoDeCarpeta } from '../carpeta.js';
 import { PORQUE } from '../porques.js';
 import { plural } from './comunes.js';
 
-const DIAS_DE_AUSENCIA = 3;
 
 /** Lo que está a medias va primero; abrir una pregunta y salir sin escribir no cuenta. */
 const enCurso = (ctx) => (hayAvance(ctx.sesion) ? ctx.sesion.preguntaId : null);
