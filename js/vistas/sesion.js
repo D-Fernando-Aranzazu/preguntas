@@ -182,9 +182,10 @@ function revisar(ctx, s) {
   // --- La respuesta correcta, partida en ideas ---
   let ideas = partirEnIdeas(s.correcta);
   const lista = h('ul.ideas');
-  const guia = h('p.nota', { id: 'guia-ideas' });
+  const guia = h('p.nota');
+  const marcables = h('div.pila.junta', guia, lista);
   const pintarIdeas = () => {
-    guia.hidden = !ideas.length;
+    marcables.hidden = !ideas.length;
     guia.textContent = !respondio ? 'Esto es lo que habría que decir.'
       : ideas.length > 1 ? 'Marca lo que sí dijiste, con esas palabras u otras.' : 'Márcala si la dijiste, con esas palabras u otras.';
     lista.replaceChildren(...ideas.map((idea) => {
@@ -253,17 +254,19 @@ function revisar(ctx, s) {
         : h('button.texto', { type: 'button', onclick: unaVez(async () => { await cambiarPaso(s, 'responder'); await mostrar(); }) }, 'Volver a mi respuesta'),
       temporizador(s.finTemporizador)),
     h('h1.tuya', p.texto),
+    // En el celular la respuesta va pegada a lo de hoy, que es con lo que se compara; en el
+    // computador, lo de hoy y lo de antes van lado a lado.
     h(`div.comparar${anterior ? '.dos' : ''}`,
       h('div.bloque.ahora', h('h2', 'Hoy'),
         explicacion(s, 'Todavía no lo sabías. Intentarlo primero ayuda a fijar lo que leas ahora.')),
+      h('div.pila.respuesta',
+        ideas.length > 0 ? titulo : h('p', 'Ahora sí: consulta y corrige.'),
+        correcta,
+        marcables,
+        ideas.length > 0 && corregir),
       anterior && h('div.bloque', h('h2', diaDe(anterior.fecha).replace(/^./, (c) => c.toUpperCase())),
         h('p.nota', resultado(anterior)),
         intentoCompleto(anterior, 'Esa vez no lo sabías.'))),
-    h('div.pila',
-      ideas.length > 0 ? titulo : h('p', 'Ahora sí: consulta y corrige.'),
-      correcta,
-      h('div.pila.junta', guia, lista),
-      ideas.length > 0 && corregir),
     h('details', { open: !s.correcta.trim() && Boolean(s.fuente || s.origen) },
       h('summary', s.fuente || s.origen ? 'Ver la fuente y de dónde viene' : 'Anotar la fuente o de dónde viene'),
       h('div.pila',
@@ -311,7 +314,8 @@ function repetir(ctx, s) {
     h('p.reto', 'La respuesta ya está tapada. Explícala otra vez, con tus palabras.'),
     h('div.campo.llena', h('label', { for: 'segundo' }, 'Segundo intento'), area),
     voz.clips,
-    h('div.barra-inferior', h('div.herramientas', voz.boton), listo, saltar));
+    saltar,
+    h('div.barra-inferior.corta', voz.boton, listo)); // una sola fila: con el teclado abierto queda más campo
   vista.style.flex = '1';
   vista.alMostrar = () => { if (matchMedia('(pointer: fine)').matches) area.focus(); };
   return conAtajo(vista, () => { if (!listo.disabled) seguir(); });
@@ -341,14 +345,16 @@ function cierre(ctx, s) {
   });
 
   const comienzos = arranques(siguiente);
-  const rotuloQuede = h('label', { for: 'quede' });
+  const campoQuede = h('div.campo', h('label', { for: 'quede' }, 'Dónde quedé'), quede, mensaje.boton, mensaje.clips);
+  // Con una pista vigente, escribir otra es opcional y queda plegado.
+  const otraPista = h('details', { open: Boolean(s.dondeQuede || s.mensaje.length) }, h('summary', 'Dejar otra pista'));
+  if (pista) otraPista.append(campoQuede);
   const refrescar = () => {
     const texto = siguiente.value.trim();
     casilla.hidden = !texto || Boolean(buscarIgual(ctx.ix, texto));
     const origen = ctx.ix.vivas.get(s.padreSiguiente);
     deCual.textContent = origen && origen !== p ? `Sale de «${origen.texto}»` : 'Sale de la pregunta que acabo de trabajar';
     comienzos.hidden = Boolean(texto); // ya no hacen falta: el botón de cerrar queda más cerca
-    rotuloQuede.textContent = yaCerrable() ? 'Dónde quedé (si cambió algo)' : 'Dónde quedé';
   };
   quede.addEventListener('input', () => { s.dondeQuede = quede.value; error.hidden = true; autoguardar(s); });
   siguiente.addEventListener('input', () => { s.siguiente = siguiente.value; error.hidden = true; refrescar(); autoguardar(s); });
@@ -376,6 +382,7 @@ function cierre(ctx, s) {
   /** Escribe la siguiente pregunta; `de` es la que la provocó, si no fue la última. */
   const usar = (texto, de = null) => {
     mostrarCampo();
+    otraPista.open = true;
     s.padreSiguiente = de;
     escribir(siguiente, texto);
     siguiente.focus();
@@ -398,6 +405,7 @@ function cierre(ctx, s) {
     propuesta && h('p.nota', 'Hasta ahí llegaron tus porqués. Cámbiala si no suena como tuya.'),
     siguiente, casilla, comienzos);
   const espera = heredada && h('div.pila.junta', h('h2', 'Te espera'), h('p.tuya', s.siguiente),
+    pista && dondeQuedaste(pista),
     h('button.texto', { type: 'button', onclick: () => usar('') }, 'Poner otra pregunta'));
   function mostrarCampo() {
     campoSiguiente.hidden = false;
@@ -414,10 +422,7 @@ function cierre(ctx, s) {
       ? h('div.pila.junta', h('h1', 'Ya puedes cerrar'), h('p.tenue', 'Lo que dejaste abierto sigue esperándote.'))
       : h('div.pila.junta', h('h1', 'Dos líneas y cierras'), h('p.tenue', 'Se las dejas a quien va a volver: tú.')),
     s.intentoId && seResiste(ctx.ix.intentos(p.id)) && h('p.reto', 'Esta ya no salió tres veces seguidas. Suele servir preguntar algo más pequeño: ¿qué parte falta?'),
-    pista && espera,
-    h('div.campo', rotuloQuede, pista && h('p.nota', 'Te sigue sirviendo lo de la última vez.'), pista && dondeQuedaste(pista), quede, mensaje.boton, mensaje.clips),
-    !pista && espera,
-    campoSiguiente,
+    pista ? [espera, campoSiguiente, otraPista] : [campoQuede, espera, campoSiguiente],
     abiertos.length > 0 && h('div.pila.junta', h('p.nota', 'Hasta aquí llegaron tus porqués. Puede ser la siguiente:'), fichas(abiertos, usar)),
     notas.length > 0 && h('div.pila.junta', h('p.nota', 'Lo que te trabó puede ser la siguiente:'), fichas(notas, usar)),
     otras.length > 0 && h('details', h('summary', 'Elegir una que ya tienes abierta'),

@@ -190,7 +190,10 @@ function avisarFallo(error) {
     return;
   }
   console.error(error);
-  avisar(`No se pudo guardar: ${error?.message || 'error desconocido'}. Copia tu texto antes de salir.`);
+  // Los errores de la base de datos vienen en inglés; casi siempre es falta de espacio.
+  const causa = error?.name === 'QuotaExceededError' ? 'no queda espacio en el aparato'
+    : error instanceof DOMException ? 'el aparato no pudo escribir; puede faltar espacio' : error?.message || 'error desconocido';
+  avisar(`No se pudo guardar: ${causa}. Copia tu texto antes de salir.`);
 }
 addEventListener('unhandledrejection', (e) => { e.preventDefault(); avisarFallo(e.reason); });
 

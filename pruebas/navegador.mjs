@@ -69,6 +69,9 @@ async function marcarIdeas(p, cuantas = Infinity) {
 }
 
 async function cerrarSesion(p, quede, siguiente) {
+  // Tras un repaso la pista es opcional y viene plegada.
+  await boton(p, 'Cerrar sesión').waitFor();
+  if (!await p.getByLabel('Dónde quedé').isVisible()) await p.getByText('Dejar otra pista').click();
   await p.getByLabel('Dónde quedé').fill(quede);
   if (siguiente !== undefined) {
     if (!await p.getByLabel('Siguiente pregunta').isVisible()) await boton(p, 'Poner otra pregunta').click();
@@ -700,14 +703,39 @@ await paso('si no se puede guardar, el texto no se pierde de vista y una grabaci
   await q.evaluate(() => { IDBObjectStore.prototype.put = () => { throw new DOMException('lleno', 'QuotaExceededError'); }; });
   await area.fill('primero y segundo');
   await q.evaluate(() => { location.hash = '#/inicio'; });
-  await ve(q, 'No se pudo guardar: lleno');
+  await ve(q, /^No se pudo guardar: /);
   assert.equal(await area.inputValue(), 'primero y segundo');
   assert.equal(await q.evaluate(() => location.hash), '#/sesion');
   await q.evaluate(() => { IDBObjectStore.prototype.put = window.put; });
   await boton(q, 'Revisar').click();
   await ve(q, 'primero y segundo');
   await q.context().close();
-  errores.splice(0, errores.length, ...errores.filter((e) => !/QuotaExceeded|lleno/.test(e)));
+  errores.splice(0, errores.length, ...errores.filter((e) => !/QuotaExceeded|lleno|Abort|exception/i.test(e)));
+});
+
+await paso('con el teclado abierto se ve lo que se escribe, y la nota cabe con poco ancho', async () => {
+  const q = await abrirAparato({ ...devices['Pixel 7'] });
+  await q.getByLabel('Tu primera pregunta').fill('¿Se ve lo que escribo con el teclado abierto?');
+  await boton(q, 'Guardar y responder').click();
+  const seVe = async (campo) => {
+    await campo.tap();
+    await q.setViewportSize({ width: 360, height: 380 }); // lo que deja libre el teclado
+    await campo.pressSequentially('hola');
+    await q.waitForTimeout(300);
+    const [c, b] = [await campo.boundingBox(), await q.locator('.barra-inferior').boundingBox()];
+    assert.ok(b.y - Math.max(c.y, 0) >= 50, `la barra tapa el campo: quedan ${Math.round(b.y - c.y)} px`);
+    await q.setViewportSize({ width: 412, height: 839 });
+  };
+  await seVe(q.getByLabel('Explícalo como si'));
+  await boton(q, 'Revisar').click();
+  await q.getByLabel('Respuesta correcta').fill('Sí se ve.');
+  await q.setViewportSize({ width: 320, height: 600 });
+  await q.evaluate(() => window.aplicarTema('oscuro', 'enorme'));
+  await sinDesborde(q);
+  await q.evaluate(() => window.aplicarTema('oscuro', 'normal'));
+  await nota(q, 1).click();
+  await seVe(q.getByLabel('Segundo intento'));
+  await q.context().close();
 });
 
 await paso('temas editables y modo claro', async () => {

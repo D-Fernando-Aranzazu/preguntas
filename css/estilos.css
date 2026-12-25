@@ -228,13 +228,21 @@ nav a[aria-current] { color: var(--texto); font-weight: 600; box-shadow: inset 0
   padding: .7rem 0 calc(.8rem + env(safe-area-inset-bottom));
   margin-top: auto;
 }
+.barra-inferior.corta { flex-direction: row; }
+.corta .voz { min-height: 3rem; border-color: var(--borde); }
+.corta .principal { flex: 1; min-width: 0; padding-inline: .5rem; }
+.principal:disabled { background: var(--linea); color: var(--tenue); cursor: default; }
+/* Lo enfocado queda por encima de la barra fija, no detrás */
+html:has(.barra-inferior) { scroll-padding-bottom: 9rem; }
+html:has(.barra-inferior.corta) { scroll-padding-bottom: 6rem; }
 .herramientas { display: flex; gap: .5rem; overflow-x: auto; scrollbar-width: none; margin: -.3rem; padding: .3rem; }
 .herramientas .ficha { flex: 1 0 auto; justify-content: center; border-color: var(--borde); padding-inline: .6rem; }
 .ficha:disabled { color: var(--tenue); border-color: var(--linea); cursor: default; }
 .trabas li { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
 .traba { background: none; color: var(--acento); font-family: var(--app); font-size: .92em; border-bottom: 1px dashed currentColor; }
 
-.comparar { display: grid; gap: 1.5rem; }
+.comparar { display: grid; gap: 1.75rem; }
+.segundo { margin-top: .5rem; }
 .bloque { display: flex; flex-direction: column; gap: .4rem; border-left: 3px solid var(--linea); padding-left: 1rem; }
 .bloque.ahora { border-color: var(--acento); }
 /* La respuesta correcta en ideas: se lee como texto y cada una se puede marcar */
@@ -250,6 +258,9 @@ nav a[aria-current] { color: var(--texto); font-weight: 600; box-shadow: inset 0
 .calificar button:disabled { border-color: var(--linea); color: var(--tenue); cursor: default; }
 .calificar button:disabled b, .calificar button:disabled span { opacity: .6; }
 .calificar button { display: flex; align-items: center; gap: .9rem; text-align: left; min-height: 3.6rem; }
+/* Con poco ancho o letra enorme, la fecha baja de renglón en vez de salirse */
+.calificar button { flex-wrap: wrap; row-gap: 0; }
+.calificar button span:nth-child(2) { flex: 1 1 0; min-width: min-content; }
 .calificar b { font-size: 1.25rem; width: 1.2rem; }
 .calificar span:last-child { margin-left: auto; color: var(--tenue); font-size: .88rem; white-space: nowrap; }
 
@@ -325,6 +336,7 @@ dialog input, dialog textarea { background: var(--fondo) !important; }
   .inicio .cuerpo { flex: 0 1 auto; min-height: 65vh; }
   main.ancha { max-width: 58rem; }
   .comparar.dos { grid-template-columns: 1fr 1fr; }
+  .comparar.dos .respuesta { grid-column: 1 / -1; grid-row: 2; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition: none !important; }
@@ -407,3 +419,11 @@ main > * { animation: entrar .14s ease-out; }
 .caminos { gap: 0 1.4rem; }
 @media (pointer: coarse) { .lupa[aria-label] { display: none; } } /* en el celular se acerca con dos dedos */
 @media (min-width: 48rem) { .marco { margin-inline: -4rem; } }
+
+/* Con el teclado abierto queda poca altura: la barra se encoge para dejar ver lo que escribes */
+@media (max-height: 540px) {
+  .barra-inferior { gap: .35rem; padding: .35rem 0 calc(.4rem + env(safe-area-inset-bottom)); }
+  .barra-inferior .principal, .corta .voz { min-height: 2.6rem; padding-block: .4rem; }
+  html:has(.barra-inferior) { scroll-padding-bottom: 7rem; }
+  html:has(.barra-inferior.corta) { scroll-padding-bottom: 4.6rem; }
+}
