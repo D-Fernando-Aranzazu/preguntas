@@ -63,6 +63,7 @@ function iniciar(flujo) {
   return {
     transcurrido: () => (Date.now() - inicio) / 1000,
     nivel: volumen.nivel,
+    viva: () => grabador.state === 'recording',
     detener: () => {
       if (grabador.state !== 'inactive') { segundos = (Date.now() - inicio) / 1000; grabador.stop(); }
       return fin;
@@ -72,13 +73,16 @@ function iniciar(flujo) {
 
 let sonando = null;
 
+/** Deja de reproducir lo que esté sonando. */
+export const callar = () => sonando?.parar();
+
 /** Botón para escuchar una grabación guardada. Solo suena una a la vez. */
 export function reproductor({ id, segundos }, accion = 'Escuchar') {
   const rotulo = () => `${accion} ${duracion(segundos)}`;
   const boton = h('button.secundario.oir', { type: 'button' }, rotulo());
   boton.onclick = async () => {
     const eraEste = sonando?.boton === boton;
-    sonando?.parar();
+    callar();
     if (eraEste) return;
     const guardado = await leerAudio(id);
     if (!guardado) { avisar('Esta grabación no está en este aparato.'); return; }

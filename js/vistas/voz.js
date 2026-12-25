@@ -1,10 +1,10 @@
 // Panel para grabarse. Lo usan la respuesta («Hablar») y el mensaje del cierre.
 
-import { h, avisar } from '../dom.js';
-import { borrarAudio, guardar, nuevoId } from '../bd.js';
+import { h, avisar, guardarAlSalir } from '../dom.js';
+import { guardar, nuevoId } from '../bd.js';
 import { persistir } from '../sesion.js';
 import { mantenerEncendida } from '../pantalla.js';
-import { duracion, grabar, puedeGrabar, reproductor } from '../voz.js';
+import { callar, duracion, grabar, puedeGrabar, reproductor } from '../voz.js';
 
 /**
  * @param {object} s sesión activa; las grabaciones quedan en s[clave]
@@ -19,19 +19,28 @@ export function panelDeVoz(s, { clave, rotulo, otraVez, maximo, clase = 'ficha',
   let activa = null;
   let reloj = 0;
   let guardando = null;
+  let olvidar = () => {};
+  let quitada = null; // se puede recuperar mientras no se salga de la pantalla
+
+  const cambiar = async (lista) => {
+    s[clave] = lista;
+    pintar();
+    alCambiar?.();
+    await persistir(s);
+  };
 
   const pintar = () => {
     clips.replaceChildren(...s[clave].map((a) => h('span.clip', reproductor(a), h('button.texto', {
       type: 'button', 'aria-label': `Quitar la grabación de ${duracion(a.segundos)}`,
-      onclick: async () => {
-        s[clave] = s[clave].filter((x) => x.id !== a.id);
-        await persistir(s);
-        await borrarAudio(a.id);
-        pintar();
-        alCambiar?.();
-      },
+      // La grabación en sí se borra después, cuando ya nadie la menciona.
+      onclick: () => { callar(); quitada = a; cambiar(s[clave].filter((x) => x.id !== a.id)); },
     }, 'Quitar'))));
-    clips.hidden = !s[clave].length;
+    const cabe = otraVez || !s[clave].length;
+    if (quitada && cabe) {
+      const recuperar = () => { const a = quitada; quitada = null; cambiar([...s[clave], a]); };
+      clips.append(h('span.clip', h('span.nota', { role: 'status' }, 'Grabación quitada.'), h('button.texto', { type: 'button', onclick: recuperar }, 'Recuperarla')));
+    }
+    clips.hidden = !clips.childElementCount;
     if (!activa) boton.textContent = s[clave].length && otraVez ? otraVez : rotulo;
     boton.hidden = !puedeGrabar() || (!otraVez && s[clave].length > 0);
   };
@@ -42,16 +51,21 @@ export function panelDeVoz(s, { clave, rotulo, otraVez, maximo, clase = 'ficha',
     activa = null;
     clearInterval(reloj);
     boton.classList.remove('grabando');
+    olvidar();
+    // Nunca falla hacia afuera: sin espacio para la grabación, la sesión debe poder seguir.
     guardando = (async () => {
-      const { blob, segundos } = await grabacion.detener();
-      if (blob.size) {
+      try {
+        const { blob, segundos } = await grabacion.detener();
+        if (!blob.size) throw new Error('la grabación quedó vacía');
         const id = nuevoId();
-        s[clave] = [...s[clave], { id, segundos }];
         await guardar({ audios: [{ id, blob, segundos, modificada: Date.now() }] });
-        await persistir(s);
+        quitada = null;
+        await cambiar([...s[clave], { id, segundos }]);
+      } catch (error) {
+        console.warn('Grabación:', error);
+        pintar();
+        avisar('No se pudo guardar la grabación. Puede faltar espacio en el aparato. Lo escrito sigue aquí.');
       }
-      pintar();
-      alCambiar?.();
     })();
     return guardando;
   };
@@ -61,6 +75,7 @@ export function panelDeVoz(s, { clave, rotulo, otraVez, maximo, clase = 'ficha',
     if (activa) { await terminar(); return; }
     if (abriendo) return;
     abriendo = true;
+    callar();
     try {
       const grabacion = await grabar();
       // Si mientras se pedía el micrófono se cambió de pantalla, no se graba nada.
@@ -73,6 +88,8 @@ export function panelDeVoz(s, { clave, rotulo, otraVez, maximo, clase = 'ficha',
       return;
     } finally { abriendo = false; }
     boton.classList.add('grabando');
+    // Al ocultar la aplicación o cambiar de pantalla: Android puede dormirla enseguida.
+    olvidar = guardarAlSalir('voz', terminar);
     mantenerEncendida(() => activa !== null);
     const latir = () => {
       if (!activa) return;
@@ -80,8 +97,8 @@ export function panelDeVoz(s, { clave, rotulo, otraVez, maximo, clase = 'ficha',
       const texto = `Terminar ${duracion(t)}`;
       if (boton.textContent !== texto) boton.textContent = texto;
       boton.style.setProperty('--nivel', activa.nivel().toFixed(2));
-      // Salir de la pantalla, ocultar la app o llegar al tope también guardan.
-      if (!boton.isConnected || document.hidden || t >= maximo) terminar();
+      // Llegar al tope o perder el micrófono (por una llamada) también guardan.
+      if (!boton.isConnected || !activa.viva() || t >= maximo) terminar();
     };
     latir();
     reloj = setInterval(latir, 120);
