@@ -602,6 +602,91 @@ await paso('copia en carpeta: nunca pisa datos que aquí no están, ni escribe e
   assert.equal((await pc.evaluate(() => leerCopia())).datos.preguntas.length, 10, 'dejar de copiar no borra el archivo');
 });
 
+await paso('un porqué donde solo me trabé no cuenta, se propone después, y el árbol no lo suma', async () => {
+  const q = await abrirAparato({ ...devices['Pixel 7'], reducedMotion: 'reduce' }, '2026-06-01T19:00:00-05:00');
+  await q.getByLabel('Tu primera pregunta').fill('¿Por qué reiniciar el router arregla el internet?');
+  await boton(q, 'Guardar y responder').click();
+  const area = q.getByLabel('Explícalo como si');
+  const porque = q.getByRole('button', { name: '¿Y por qué?', exact: true });
+  const trabarse = async (nota) => {
+    await boton(q, 'Me trabé aquí').click();
+    await q.getByLabel('¿Qué te faltó justo ahí?').fill(nota);
+    await boton(q, 'Marcar').click();
+    await q.locator('.trabas').getByText(nota).waitFor();
+  };
+  await area.fill('Porque empieza de cero.');
+  await porque.click();
+  await q.keyboard.type('Porque borra lo que guardaba.');
+  await porque.click();
+  await trabarse('¿qué guardaba?');
+  assert.equal(await q.locator('.llena .nota').innerText(), '1 porqué');
+  const escrito = await area.inputValue();
+  assert.match(escrito, /\n¿Y por qué\?\n\[¿1\?\] $/);
+  await porque.click();
+  assert.equal(await area.inputValue(), escrito, 'el hueco no se apila y la marca sigue');
+  await boton(q, 'Revisar').click();
+  // La marca y su nota no se pierden, y se ve que ahí se acabó.
+  await q.locator('.porque').last().getByText('aquí me trabé: ¿qué guardaba?').waitFor();
+  await q.locator('.porque').last().getByText('Hasta aquí llegué.').waitFor();
+  assert.equal(await q.locator('.porque').first().getByText('Hasta aquí llegué.').count(), 0);
+
+  // Al marcar una idea, su pista se va sin dejar hueco y la casilla no se mueve de sitio.
+  await q.getByLabel('Respuesta correcta').fill('Al reiniciar se borra la memoria. La tabla de conexiones vuelve a empezar. Se renueva la dirección.');
+  const idea = q.locator('.ideas li').nth(1);
+  await idea.getByText(/^No nombraste/).waitFor();
+  // Posición en la página, no en la ventana: tocar la casilla puede desplazarla.
+  const lugar = (que) => que.evaluate((el) => { const c = el.getBoundingClientRect(); return { arriba: Math.round(c.top + scrollY), abajo: Math.round(c.bottom + scrollY), alto: c.height }; });
+  const [antes, casilla] = [await lugar(idea), await lugar(idea.locator('input'))];
+  await foto(q, '25-idea-sin-marcar');
+  await idea.locator('input').check();
+  const [despues, texto] = [await lugar(idea), await lugar(idea.locator('.tuya'))];
+  assert.ok(despues.alto < antes.alto - 15, `la idea mide ${despues.alto} y medía ${antes.alto}: quedó el hueco`);
+  assert.ok(despues.abajo - texto.abajo < 20, 'bajo el texto solo queda el margen');
+  assert.equal((await lugar(idea.locator('input'))).arriba, casilla.arriba, 'la casilla tocada no se mueve');
+  await foto(q, '25-idea-marcada');
+  await idea.locator('input').uncheck();
+  await idea.getByText(/^No nombraste/).waitFor(); // si se arrepiente, la pista vuelve
+  await boton(q, /2\s*A medias/).click();
+  await boton(q, 'Saltar esta vez').click();
+  assert.equal(await q.getByLabel('Siguiente pregunta').inputValue(), '¿Por qué borra lo que guardaba?');
+  await boton(q, '¿qué guardaba?').waitFor(); // la nota sigue ofreciéndose aparte
+  await cerrarSesion(q, 'Me falta qué guarda.', '¿Qué es una VLAN?');
+  assert.doesNotMatch(await q.locator('ul.nota').innerText(), /porqués seguidos/, 'fue uno solo');
+
+  // Una respuesta que es solo la marca no se presenta como explicación.
+  await q.goto(`${BASE}#/retomar`);
+  await q.getByRole('heading', { name: '¿Qué es una VLAN?' }).waitFor();
+  await trabarse('todo');
+  assert.ok(await porque.isDisabled());
+  await boton(q, 'Todavía no lo sé').click();
+  assert.ok(await boton(q, /2\s*A medias/).isDisabled());
+  await boton(q, /1\s*No lo sabía/).click();
+  await cerrarSesion(q, 'De cero.', '¿Quién inventó el switch?');
+
+  // --- En el árbol, la tarjeta sigue a lo que se busca ---
+  await q.goto(`${BASE}#/arbol`);
+  const tarjeta = q.locator('.ficha-pregunta');
+  const dice = (t) => tarjeta.locator('a.tuya').getByText(t).waitFor();
+  await dice('¿Quién inventó el switch?');
+  await boton(q, 'Ir a su origen').click();
+  await dice('¿Qué es una VLAN?');
+  await boton(q, 'Buscar').click();
+  const buscar = q.getByPlaceholder('Buscar');
+  await buscar.fill('router');
+  await dice('¿Por qué reiniciar el router arregla el internet?');
+  await tarjeta.getByText('Llegaste a 1 porqué.').waitFor();
+  await foto(q, '26-buscar');
+  await sinDesborde(q);
+  await buscar.fill('zanahoria');
+  await tarjeta.getByText('Nada coincide con «zanahoria».').waitFor();
+  assert.equal(await tarjeta.locator('a').count(), 0, 'no ofrece una pregunta que no coincide');
+  await buscar.fill('');
+  await dice('¿Qué es una VLAN?'); // vuelve la que se había tocado
+  await q.getByText('Sin responder: 1').click();
+  await dice('¿Quién inventó el switch?');
+  await q.context().close();
+});
+
 await paso('¿Y por qué?: el porqué sin respuesta se vuelve la siguiente pregunta y echa raíces', async () => {
   const q = await abrirAparato({ ...devices['Pixel 7'], permissions: ['microphone'] }, '2026-05-04T19:00:00-05:00');
   await q.getByLabel('Tu primera pregunta').fill('¿Por qué reiniciar arregla tantas cosas?');
